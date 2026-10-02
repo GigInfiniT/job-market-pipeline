@@ -17,3 +17,6 @@ data/
 # IDE/editor files
 .vscode/
 .idea/
+
+# Local coding practice file
+src/job_market_pipeline/logging/practice.py
