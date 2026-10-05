@@ -3,4 +3,4 @@ pandas
 python-dotenv
 psycopg[binary]
 pytest
-
+pydantic-settings
