@@ -36,12 +36,3 @@ def init_logging(level: int = logging.INFO) -> None:
 
     # Attach the configured stream handler to the root logger.
     root_logger.addHandler(stream_handler)
-
-
-def get_logger(name: str) -> logging.Logger:
-    """
-    Return a named logger for a module.
-    """
-
-    # Return the logger associated with the given name.
-    return logging.getLogger(name)
