@@ -23,14 +23,14 @@ class JobTransformer:
     """
 
     # Fields that every usable job record must contain.
-    REQUIRED_COLUMNS = {
+    REQUIRED_COLUMNS = (
         "id",
         "title",
         "created",
         "ingested_at",
         "search_country",
         "search_role"
-    }
+    )
 
     # Fields that will undergo text cleaning.
     TEXT_COLUMNS = [
@@ -68,7 +68,7 @@ class JobTransformer:
         df = pd.DataFrame(jobs)
 
         # Identify required columns missing from the entire dataset.
-        missing = self.REQUIRED_COLUMNS - set(df.columns)
+        missing = set(self.REQUIRED_COLUMNS) - set(df.columns)
 
         if missing:
             raise ValueError(

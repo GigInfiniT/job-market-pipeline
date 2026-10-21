@@ -1,4 +1,3 @@
-
 import logging
 from datetime import date, datetime
 
@@ -20,18 +19,18 @@ class PostgresLoader:
         "dim_location",
         "dim_date",
         "fact_jobs",
-        "job_search_matches",
+        "job_search_matches"
     )
 
     REQUIRED_COLUMNS = {
         "dim_company": {"company_name"},
         "dim_location": {
             "country_code", "location_name", "latitude",
-            "longitude", "location_area",
+            "longitude", "location_area"
         },
         "dim_date": {
             "date_key", "full_date", "year", "quarter",
-            "month", "day", "day_of_week",
+            "month", "day", "day_of_week"
         },
         "fact_jobs": {
             "country_code", "job_id", "company_name",
@@ -39,11 +38,11 @@ class PostgresLoader:
             "category_label", "category_tag", "salary_min",
             "salary_max", "salary_is_predicted", "contract_type",
             "contract_time", "redirect_url", "adref",
-            "created_at", "ingested_at",
+            "created_at", "ingested_at"
         },
         "job_search_matches": {
-            "country_code", "job_id", "search_role",
-        },
+            "country_code", "job_id", "search_role"
+        }
     }
 
     def __init__(self):
@@ -55,7 +54,7 @@ class PostgresLoader:
             password=settings.db_password,
             host=settings.db_host,
             port=settings.db_port,
-            database=settings.db_name,
+            database=settings.db_name
         )
 
         self.engine = create_engine(database_url, pool_pre_ping=True)
@@ -201,6 +200,9 @@ class PostgresLoader:
         if locations.empty:
             return {}
 
+        countries = locations["country_code"].tolist()
+        names = locations["location_name"].tolist()
+
         query = text("""
             SELECT l.country_code, l.location_name, l.location_id
             FROM dim_location AS l
@@ -215,9 +217,9 @@ class PostgresLoader:
         result = connection.execute(
             query,
             {
-                "countries": locations["country_code"].tolist(),
-                "names": locations["location_name"].tolist(),
-            },
+                "countries": countries,
+                "names": names
+            }
         )
 
         return {

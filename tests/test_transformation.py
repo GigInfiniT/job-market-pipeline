@@ -1,4 +1,3 @@
-
 import pandas as pd
 import pytest
 
@@ -31,7 +30,7 @@ def sample_jobs():
             "longitude": -0.1278,
             "salary_min": 40000,
             "salary_max": 60000,
-            "salary_is_predicted": 1,
+            "salary_is_predicted": 1
         },
         {
             "id": "102",
@@ -48,7 +47,7 @@ def sample_jobs():
             "latitude": None,
             "longitude": None,
             "salary_min": None,
-            "salary_max": None,
+            "salary_max": None
         },
     ]
 
@@ -60,7 +59,7 @@ def test_create_dataframe(transformer, sample_jobs):
 
     assert isinstance(df, pd.DataFrame)
     assert len(df) == 2
-    assert transformer.REQUIRED_COLUMNS.issubset(df.columns)
+    assert set(transformer.REQUIRED_COLUMNS).issubset(df.columns)
 
 
 def test_invalid_input(transformer):
