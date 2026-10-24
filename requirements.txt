@@ -1,6 +1,7 @@
-requests
-pandas
-python-dotenv
-psycopg[binary]
-pytest
-pydantic-settings
+requests==2.34.2
+pandas==2.3.3
+python-dotenv==1.2.3
+psycopg[binary]==3.3.6
+pytest==9.1.1
+pydantic-settings==2.15.0
+SQLAlchemy==2.0.55
