@@ -17,6 +17,9 @@ data/
 # IDE/editor files
 .vscode/
 .idea/
-
-# Local coding practice file
-src/job_market_pipeline/logging/practice.py
+      
+# Temporary development and debugging scripts
+/check_loader_connection.py
+/check_loader_integration.py
+/check_snapshot.py
+/src/job_market_pipeline/logging/practice.py

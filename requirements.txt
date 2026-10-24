@@ -5,3 +5,4 @@ psycopg[binary]==3.3.6
 pytest==9.1.1
 pydantic-settings==2.15.0
 SQLAlchemy==2.0.55
+pyarrow==25.0.1
