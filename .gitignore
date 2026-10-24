@@ -23,3 +23,7 @@ data/
 /check_loader_integration.py
 /check_snapshot.py
 /src/job_market_pipeline/logging/practice.py
+
+*.egg-info/
+build/
+dist/
