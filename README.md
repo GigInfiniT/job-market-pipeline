@@ -1,111 +1,217 @@
 # Job Market Data Pipeline
 
-A Python data pipeline that extracts job advertisements from the Adzuna API, transforms the responses into structured datasets, and loads them into PostgreSQL.
+A Python ETL pipeline that collects job advertisements from the Adzuna API across multiple countries and search roles, transforms the records with Pandas, and loads them into PostgreSQL.
 
-The project focuses on reliable ingestion, data validation, relational modeling, and repeatable execution across multiple countries and job roles.
+The pipeline uses Docker Compose to manage its services and Apache Airflow to orchestrate the workflow. It includes API retries, data validation, deduplication across overlapping searches, and idempotent database loading.
 
 ## Tech Stack
 
-Python, Pandas, PostgreSQL, SQLAlchemy, Psycopg, Pydantic Settings, PyArrow, Pytest
+Python, Pandas, PostgreSQL, SQLAlchemy, Psycopg, PyArrow, Pydantic Settings, Docker, Apache Airflow, Pytest.
 
 ## Architecture
 
 ```text
-                 Adzuna API
-                     |
-                     v
-                API Client
-             (Requests, Retries)
-                     |
-                     v
-                 Extraction
-          (Countries, Roles, Pages)
-                     |
-                     v
-                   JSONL
-              (Raw Records)
-                     |
-                     v
-               Transformation
-        (Pandas, Cleaning, Validation)
-                     |
-                     v
-                  Parquet
-           (Five Structured Tables)
-                     |
-                     v
-              PostgreSQL Loader
-            (Atomic Transactions)
-                     |
-                     v
-                 PostgreSQL
-                     |
-          +----------+----------+
-          |          |          |
-      Dimensions  Fact Jobs  Search Matches
+                         Adzuna API
+                             |
+                             v
+                         API Client
+                    (Requests, Retries)
+                             |
+                             v
+                          Extract
+                 (Countries, Roles, Pages)
+                             |
+                             v
+                           JSONL
+                        (Raw Data)
+                             |
+                             v
+                         Transform
+                    (Pandas, Validation)
+                             |
+                             v
+                          Parquet
+                    (Five Datasets)
+                             |
+                             v
+                           Load
+                   (Atomic Transactions)
+                             |
+                             v
+                         PostgreSQL
+                             |
+                  +----------+----------+
+                  |          |          |
+              Dimensions  Fact Jobs  Search Matches
 ```
 
-Intermediate files are stored locally between stages and removed after a successful database load.
+Airflow runs the three stages in sequence:
+
+```text
+extract >> transform >> load
+```
+
+JSONL and Parquet files are stored in a shared Docker volume. Each stage accesses its intermediate files using a common run ID, rather than passing job records through Airflow XCom.
 
 ### Data Model
 
-The PostgreSQL schema contains five tables:
+The PostgreSQL database contains five tables:
 
 | Table | Purpose |
-|---|---|
+| --- | --- |
 | `dim_company` | Company information |
 | `dim_location` | Job location information |
 | `dim_date` | Dates associated with job postings |
 | `fact_jobs` | Job advertisements and their attributes |
 | `job_search_matches` | Search criteria associated with retrieved jobs |
 
-Search matches are stored separately because a job can appear in multiple searches.
+A job can appear in multiple searches. Search matches are stored separately to preserve those relationships without duplicating job records.
 
-## Engineering Decisions
+## Design Decisions
 
-- **JSONL:** Preserves extracted API records between extraction and transformation without requiring additional database storage.
-- **Parquet:** Stores transformed tables in a columnar format before loading into PostgreSQL.
-- **SQLAlchemy:** Manages database connections and transactional loading.
-- **Pydantic Settings:** Centralizes and validates application configuration, allowing credentials and database settings to be supplied through environment variables.
-- **PostgreSQL:** Uses constraints and timestamp-aware conflict handling to support idempotent writes and prevent older ingestions from overwriting newer records.
-- **Run IDs:** Associate intermediate files with individual executions, allowing completed stages to be reused during retries.
+**Intermediate storage:** Raw responses are written to JSONL, while transformed tables are stored as Parquet files. This separates the pipeline stages. Existing intermediate files can be reused when rerunning a later stage, provided the files for that run are still available.
+
+**Deduplication and idempotency:** Overlapping searches can return the same advertisement. The loader uses database constraints and conflict handling to prevent duplicate jobs. Timestamp-aware updates prevent older ingestions from overwriting newer records.
+
+**Transactions:** Database writes are performed within atomic transactions. If loading fails, the transaction is rolled back.
+
+**Orchestration:** Airflow manages task dependencies and retries. Each task has two retries with a five-minute delay. The DAG is currently triggered manually.
+
+**Containerization:** PostgreSQL and Airflow run through Docker Compose. The application has a separate Docker image and is also installed in an isolated Python environment within the Airflow image.
 
 ## Setup
 
-### 1. Clone the repository
+### Prerequisites
+
+- Git
+- Docker and Docker Compose
+- Adzuna API credentials
+
+Python 3 is also required for standalone execution and local testing.
+
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/GigInfiniT/job-market-pipeline.git
 cd job-market-pipeline
 ```
 
-### 2. Create a virtual environment
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### 3. Install dependencies and the project package
-
-```bash
-python -m pip install -r requirements.txt
-python -m pip install -e .
-```
-
-The project uses a `src` layout and is installed in editable mode using `pyproject.toml`.
-
-### 4. Configure environment variables
-
-Copy `.env.example` to `.env` and provide your Adzuna API credentials and PostgreSQL connection settings.
+### 2. Configure Environment Variables
 
 ```bash
 cp .env.example .env
 ```
 
-Create the PostgreSQL database and initialize its tables using `sql/schema.sql`.
+Open `.env` and supply your Adzuna API credentials and database passwords.
 
-## Running the Pipeline
+The `.env` file is excluded from version control.
+
+### 3. Build the Docker Images
+
+```bash
+docker build -t adzuna-pipeline:local .
+docker compose build
+```
+
+The first command builds the standalone pipeline image. The second builds the Airflow image.
+
+### 4. Start the Services
+
+```bash
+docker compose up -d
+```
+
+This starts PostgreSQL, initializes shared storage permissions, and starts Airflow.
+
+Check the services:
+
+```bash
+docker compose ps
+```
+
+The standalone pipeline service uses a Compose profile and is not started by default.
+
+### 5. Initialize the Database
+
+Create the application tables:
+
+```bash
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U job_market_admin -d job_market < sql/schema.sql
+```
+
+The PostgreSQL initialization script creates the separate Airflow database and user automatically when the PostgreSQL volume is first initialized.
+
+### 6. Run the Pipeline in Airflow
+
+Open the Airflow interface:
+
+`http://localhost:8080`
+
+Retrieve the generated login credentials:
+
+```bash
+docker compose exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated
+```
+
+Sign in and locate the DAG:
+
+```text
+adzuna_job_market_pipeline
+```
+
+Enable it if necessary and trigger a run.
+
+Airflow executes `extract`, `transform`, and `load` in order. Intermediate files are removed after a successful database load.
+
+The DAG currently uses `schedule=None`, so runs must be triggered manually.
+
+### 7. Stop the Services
+
+```bash
+docker compose down
+```
+
+The PostgreSQL and intermediate-storage Docker volumes are preserved.
+
+## Running Without Airflow
+
+The pipeline can run independently of Airflow, either through Docker Compose or directly from Python.
+
+### Option 1: Docker Compose
+
+Build the standalone application image:
+
+```bash
+docker build -t adzuna-pipeline:local .
+```
+
+Ensure the environment variables are configured and the PostgreSQL application schema has been initialized as described in the Setup section.
+
+Run the complete pipeline:
+
+```bash
+docker compose run --rm pipeline python -m job_market_pipeline.main run
+```
+
+Docker Compose starts the required services, and the application runs inside its own container with its dependencies already installed.
+
+Airflow is not required.
+
+### Option 2: Local Python
+
+For local development, create a virtual environment and install the application:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+
+python -m pip install -r requirements.txt
+python -m pip install -e .
+```
+
+Ensure `.env` contains valid PostgreSQL connection settings and the database schema has been initialized.
+
+When running Python directly on your computer, use `DB_HOST=localhost`. Inside Docker, the database hostname is `postgres`.
 
 Run the complete pipeline:
 
@@ -113,23 +219,23 @@ Run the complete pipeline:
 python -m job_market_pipeline.main run
 ```
 
-The pipeline can also be executed in separate stages.
+### Run Individual Stages
 
-**Extract**
+The application also supports running each stage separately.
+
+**Extract:**
 
 ```bash
 python -m job_market_pipeline.main extract
 ```
 
-Extraction generates a run ID and saves the retrieved records as JSONL.
-
-**Transform**
+**Transform:**
 
 ```bash
 python -m job_market_pipeline.main transform --run-id <run_id>
 ```
 
-**Load**
+**Load:**
 
 ```bash
 python -m job_market_pipeline.main load --run-id <run_id>
@@ -137,46 +243,69 @@ python -m job_market_pipeline.main load --run-id <run_id>
 
 Use the same run ID for all three stages.
 
+These commands can be executed locally or inside the standalone application container.
+
 Extraction parameters, including countries, roles, results per page, and maximum pages, are currently configured in `main.py`.
-
-## Reliability and Data Quality
-
-The pipeline includes:
-
-- Retry handling for transient API failures.
-- Configurable pagination limits to control extraction volume.
-- Validation of required fields and normalization of inconsistent values.
-- Deduplication of overlapping job records.
-- Idempotent database writes with timestamp-aware conflict handling.
-- Atomic database transactions with rollback on failure.
-- Intermediate JSONL and Parquet storage between stages.
-
-Completed JSONL snapshots and Parquet datasets can be reused when rerunning the corresponding pipeline stages with the same run ID. An interrupted extraction is restarted rather than resumed page by page. Intermediate files are removed after a successful database load.
 
 ## Testing
 
 The project includes unit and PostgreSQL integration tests covering extraction, transformation, intermediate storage, and loading.
 
-Before running the tests, create a dedicated PostgreSQL database named `job_market_test` and initialize its schema using `sql/schema.sql`.
+Integration tests use a synthetic dataset at `tests/fixtures/sample_jobs.jsonl`. It contains 55 records representing 50 unique advertisements, including overlapping searches and inconsistent values.
 
-Run the test suite:
+### 1. Start PostgreSQL
 
 ```bash
-DB_NAME=job_market_test python -m pytest -q
+docker compose up -d postgres
 ```
 
-The integration tests verify the database name and reject connections to databases other than `job_market_test`.
+### 2. Create the Test Database
 
-The pipeline has also been tested end-to-end against the live Adzuna API, including extraction, transformation, PostgreSQL loading, and intermediate-file cleanup.
+```bash
+docker compose exec postgres psql -U job_market_admin -d postgres -c "CREATE DATABASE job_market_test;"
+```
+
+This step is required only once when setting up a new test environment. Skip it if `job_market_test` already exists.
+
+### 3. Initialize the Test Schema
+
+```bash
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U job_market_admin -d job_market_test < sql/schema.sql
+```
+
+### 4. Run the Tests
+
+With the Python environment activated:
+
+```bash
+DB_NAME=job_market_test pytest -q
+```
+
+Latest test result:
+
+```text
+133 passed in 2.19s
+```
+
+The integration tests check the connected database name and reject connections to databases other than `job_market_test`.
+
+### End-to-End Run
+
+The Dockerized pipeline has also been tested against the live Adzuna API through Airflow.
+
+One completed run loaded:
+
+| Metric | Records |
+| --- | --- |
+| Unique job advertisements | 2,701 |
+| Job-search matches | 2,752 |
+
+The difference comes from advertisements appearing in multiple searches.
 
 ## Limitations
 
-- Search terms do not reliably identify experience levels. More accurate classification would require additional processing of job descriptions.
-- Salary comparisons require normalization of currencies, pay periods, and regional differences. Missing salary information also limits comparisons.
-- API coverage and returned results depend on Adzuna's availability and search behavior.
-- Intermediate storage is local. Execution across separate containers or machines would require shared storage.
-
-## Planned Improvements
-
-- Containerize the pipeline using Docker.
-- Orchestrate extraction, transformation, and loading as separate tasks using Apache Airflow.
+- Search terms do not reliably identify experience levels. More accurate classification would require processing job descriptions.
+- Salary comparisons require currency and pay-period normalization. Missing salary information also limits comparisons.
+- Results depend on Adzuna's API availability and search coverage.
+- Intermediate storage uses a shared Docker volume rather than external object storage.
+- The Airflow DAG is currently configured for manual execution.
