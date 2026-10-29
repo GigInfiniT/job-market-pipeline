@@ -1,5 +1,5 @@
-
 import json
+from datetime import timedelta
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,8 +15,8 @@ from job_market_pipeline.transform.job_transformer import JobTransformer
 
 
 SNAPSHOT = (
-    Path(__file__).resolve().parents[1]
-    / "data/snapshots/adzuna_jobs_20261017_170046.jsonl"
+    Path(__file__).resolve().parent
+    / "fixtures/sample_jobs.jsonl"
 )
 
 
@@ -186,7 +186,7 @@ def test_newer_ingestion_updates_job(db, tables):
 
     job = test_tables["fact_jobs"].iloc[0]
     index = updated["fact_jobs"].index[0]
-    newer_time = pd.Timestamp(job["ingested_at"]) + pd.Timedelta(days=1)
+    newer_time = pd.Timestamp(job["ingested_at"]) + timedelta(days=1)
 
     updated["fact_jobs"].at[index, "title"] = "Updated title"
     updated["fact_jobs"].at[index, "ingested_at"] = newer_time
@@ -215,7 +215,7 @@ def test_older_ingestion_does_not_overwrite_job(db, tables):
 
     older["fact_jobs"].at[index, "title"] = "Outdated title"
     older["fact_jobs"].at[index, "ingested_at"] = (
-        pd.Timestamp(job["ingested_at"]) - pd.Timedelta(days=1)
+        pd.Timestamp(job["ingested_at"]) - timedelta(days=1)
     )
 
     loader.load(older)
