@@ -1,0 +1,99 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: job_market
+      POSTGRES_USER: job_market_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Set AIRFLOW_DB_PASSWORD in .env}
+
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/airflow_init.sh:/docker-entrypoint-initdb.d/airflow_init.sh:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U job_market_admin -d job_market"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  storage-init:
+    image: alpine:3.20
+    user: "0:0"
+
+    volumes:
+      - pipeline_data:/app/data
+
+    command: >
+      sh -c "
+      mkdir -p /app/data/intermediate &&
+      chown -R 50000:0 /app/data &&
+      chmod -R g+rwX /app/data &&
+      find /app/data -type d -exec chmod g+s {} +
+      "
+
+    restart: "no"
+
+  pipeline:
+    image: adzuna-pipeline:local
+    user: "50000:0"
+
+    env_file:
+      - .env
+
+    environment:
+      DB_HOST: postgres
+
+    volumes:
+      - pipeline_data:/app/data
+
+    profiles:
+      - pipeline
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+
+  airflow:
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+
+    image: adzuna-airflow:local
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@postgres:5432/airflow_db
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+
+      DB_HOST: postgres
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - pipeline_data:/app/data
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+
+    command: standalone
+
+volumes:
+  postgres_data:
+  pipeline_data:

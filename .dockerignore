@@ -1,0 +1,12 @@
+.venv/
+.env
+.git/
+.gitignore
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+logs/
+data/
+*.parquet
+*.jsonl
