@@ -1,4 +1,3 @@
-
 from unittest.mock import Mock
 
 import pytest
@@ -20,21 +19,25 @@ def extractor(mock_client):
         countries=["gb"],
         roles=["data engineer"],
         results_per_page=2,
-        max_pages=3,
+        max_pages=3
     )
 
 
-def test_rejects_invalid_configuration(mock_client):
-    """Reject empty search settings and invalid pagination limits."""
-    base = {
-        "client": mock_client,
-        "countries": ["gb"],
-        "roles": ["data engineer"],
-    }
-
-    invalid_settings = [
+@pytest.mark.parametrize(
+    "settings",
+    [
         {"countries": []},
+        {"countries": ["gb", ""]},
+        {"countries": ["gb", "   "]},
+        {"countries": ["gb", None]},
+        {"countries": ["gb", 123]},
+        {"countries": "gb"},
         {"roles": []},
+        {"roles": ["data engineer", ""]},
+        {"roles": ["data engineer", "   "]},
+        {"roles": ["data engineer", None]},
+        {"roles": ["data engineer", 123]},
+        {"roles": "data engineer"},
         {"results_per_page": 0},
         {"results_per_page": -1},
         {"results_per_page": True},
@@ -42,12 +45,55 @@ def test_rejects_invalid_configuration(mock_client):
         {"max_pages": 0},
         {"max_pages": -1},
         {"max_pages": False},
-        {"max_pages": 1.5},
+        {"max_pages": 1.5}
     ]
+)
+def test_rejects_invalid_configuration(mock_client, settings):
+    """Reject empty search settings and invalid pagination limits."""
+    base = {
+        "client": mock_client,
+        "countries": ["gb"],
+        "roles": ["data engineer"]
+    }
 
-    for settings in invalid_settings:
-        with pytest.raises(ValueError):
-            JobExtractor(**(base | settings))
+    with pytest.raises(ValueError):
+        JobExtractor(**(base | settings))
+
+def test_normalizes_countries_and_roles(mock_client):
+    """Normalize search values and remove duplicates."""
+    extractor = JobExtractor(
+        client=mock_client,
+        countries=[" GB ", "US", "us"],
+        roles=[" Data Engineer ", "DATA ANALYST", "data analyst"]
+    )
+
+    assert extractor.countries == ["gb", "us"]
+    assert extractor.roles == ["data engineer", "data analyst"]
+
+def test_extract_uses_normalized_configuration(mock_client):
+    """Pass normalized search values to the API client."""
+    extractor = JobExtractor(
+        client=mock_client,
+        countries=[" GB "],
+        roles=[" Data Engineer "],
+        results_per_page=2,
+        max_pages=1
+    )
+    mock_client.fetch_page.return_value = {
+        "count": 1,
+        "results": [{"id": "101"}]
+    }
+
+    list(extractor.extract())
+
+    mock_client.fetch_page.assert_called_once_with(
+        country="gb",
+        page=1,
+        params={
+            "what": "data engineer",
+            "results_per_page": 2
+        }
+    )
 
 
 def test_calculate_pages(extractor):
@@ -66,7 +112,7 @@ def test_calculate_pages_without_limit(mock_client):
         countries=["gb"],
         roles=["data engineer"],
         results_per_page=2,
-        max_pages=None,
+        max_pages=None
     )
 
     assert extractor._calculate_pages(9) == 5
@@ -81,7 +127,7 @@ def test_prepare_jobs_adds_metadata_without_mutating_source(extractor):
         response=response,
         country="gb",
         role="data engineer",
-        ingested_at="2026-10-09T10:00:00+00:00",
+        ingested_at="2026-10-09T10:00:00+00:00"
     )
 
     assert len(jobs) == 1
@@ -103,7 +149,7 @@ def test_prepare_jobs_skips_malformed_records(extractor, caplog):
             {"id": "101"},
             None,
             "invalid",
-            {"id": "102"},
+            {"id": "102"}
         ]
     }
 
@@ -111,7 +157,7 @@ def test_prepare_jobs_skips_malformed_records(extractor, caplog):
         response=response,
         country="gb",
         role="data engineer",
-        ingested_at="2026-10-09T10:00:00+00:00",
+        ingested_at="2026-10-09T10:00:00+00:00"
     )
 
     assert [job["id"] for job in jobs] == ["101", "102"]
@@ -123,8 +169,8 @@ def test_prepare_jobs_skips_malformed_records(extractor, caplog):
     [
         ({}, ValueError),
         ({"results": None}, TypeError),
-        ({"results": "invalid"}, TypeError),
-    ],
+        ({"results": "invalid"}, TypeError)
+    ]
 )
 def test_prepare_jobs_rejects_invalid_response(extractor, response, error):
     """Reject missing or incorrectly structured results."""
@@ -133,7 +179,7 @@ def test_prepare_jobs_rejects_invalid_response(extractor, response, error):
             response=response,
             country="gb",
             role="data engineer",
-            ingested_at="2026-10-09T10:00:00+00:00",
+            ingested_at="2026-10-09T10:00:00+00:00"
         )
 
 
@@ -148,8 +194,8 @@ def test_extracts_multiple_pages(extractor, mock_client):
             "results": [{"id": "3"}, {"id": "4"}],
         },
         {
-            "results": [{"id": "5"}],
-        },
+            "results": [{"id": "5"}]
+        }
     ]
 
     batches = list(extractor.extract())
@@ -182,7 +228,7 @@ def test_respects_max_pages(extractor, mock_client):
     mock_client.fetch_page.side_effect = [
         {"count": 100, "results": [{"id": "1"}]},
         {"results": [{"id": "2"}]},
-        {"results": [{"id": "3"}]},
+        {"results": [{"id": "3"}]}
     ]
 
     batches = list(extractor.extract())
@@ -195,7 +241,7 @@ def test_zero_results_does_not_fetch_more_pages(extractor, mock_client):
     """Return no batches when Adzuna reports zero matching jobs."""
     mock_client.fetch_page.return_value = {
         "count": 0,
-        "results": [],
+        "results": []
     }
 
     assert list(extractor.extract()) == []
@@ -206,7 +252,7 @@ def test_zero_count_with_jobs_raises_error(extractor, mock_client):
     """Detect contradictory result counts instead of losing data."""
     mock_client.fetch_page.return_value = {
         "count": 0,
-        "results": [{"id": "1"}],
+        "results": [{"id": "1"}]
     }
 
     with pytest.raises(ValueError, match="zero results"):
@@ -220,7 +266,7 @@ def test_invalid_result_count_raises_error(
     """Reject invalid result counts returned by Adzuna."""
     mock_client.fetch_page.return_value = {
         "count": count,
-        "results": [],
+        "results": []
     }
 
     with pytest.raises(ValueError, match="invalid result count"):
@@ -230,7 +276,7 @@ def test_invalid_result_count_raises_error(
 def test_missing_count_raises_error(extractor, mock_client):
     """Reject an API response without its required result count."""
     mock_client.fetch_page.return_value = {
-        "results": [{"id": "1"}],
+        "results": [{"id": "1"}]
     }
 
     with pytest.raises(ValueError, match="missing 'count'"):
@@ -241,7 +287,7 @@ def test_empty_first_page_stops_search(extractor, mock_client):
     """Stop when the first page contains no records."""
     mock_client.fetch_page.return_value = {
         "count": 10,
-        "results": [],
+        "results": []
     }
 
     assert list(extractor.extract()) == []
@@ -252,7 +298,7 @@ def test_empty_later_page_stops_pagination(extractor, mock_client):
     """Stop requesting pages when Adzuna returns an empty page."""
     mock_client.fetch_page.side_effect = [
         {"count": 6, "results": [{"id": "1"}]},
-        {"results": []},
+        {"results": []}
     ]
 
     batches = list(extractor.extract())
@@ -265,7 +311,7 @@ def test_all_malformed_first_page_continues(extractor, mock_client):
     """Continue to page 2 when all page-1 records are invalid."""
     mock_client.fetch_page.side_effect = [
         {"count": 4, "results": [None, "invalid"]},
-        {"results": [{"id": "3"}, {"id": "4"}]},
+        {"results": [{"id": "3"}, {"id": "4"}]}
     ]
 
     batches = list(extractor.extract())
@@ -280,7 +326,7 @@ def test_all_malformed_later_page_continues(extractor, mock_client):
     mock_client.fetch_page.side_effect = [
         {"count": 6, "results": [{"id": "1"}]},
         {"results": [None, "invalid"]},
-        {"results": [{"id": "5"}]},
+        {"results": [{"id": "5"}]}
     ]
 
     batches = list(extractor.extract())
@@ -308,12 +354,12 @@ def test_extracts_all_country_role_combinations(mock_client):
         countries=["gb", "us"],
         roles=["data engineer", "data analyst"],
         results_per_page=2,
-        max_pages=1,
+        max_pages=1
     )
 
     mock_client.fetch_page.return_value = {
         "count": 1,
-        "results": [{"id": "101"}],
+        "results": [{"id": "101"}]
     }
 
     batches = list(extractor.extract())
@@ -330,5 +376,5 @@ def test_extracts_all_country_role_combinations(mock_client):
         ("gb", "data engineer"),
         ("gb", "data analyst"),
         ("us", "data engineer"),
-        ("us", "data analyst"),
+        ("us", "data analyst")
     }

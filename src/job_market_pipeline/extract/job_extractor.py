@@ -22,13 +22,24 @@ class JobExtractor:
         results_per_page: int = 50,
         max_pages: int | None = 5
     ) -> None:
-        if not countries:
-            raise ValueError("'countries' must not be empty")
+        if not isinstance(countries, list) or not countries:
+            raise ValueError("'countries' must be a non-empty list")
 
-        if not roles:
-            raise ValueError("'roles' must not be empty")
+        if not all(
+            isinstance(country, str) and country.strip()
+            for country in countries
+        ):
+            raise ValueError("Every country must be a non-empty string")
 
-        # Reject booleans because Python treats bool as a subclass of int
+        if not isinstance(roles, list) or not roles:
+            raise ValueError("'roles' must be a non-empty list")
+
+        if not all(
+            isinstance(role, str) and role.strip()
+            for role in roles
+        ):
+            raise ValueError("Every role must be a non-empty string")
+
         if (
             isinstance(results_per_page, bool)
             or not isinstance(results_per_page, int)
@@ -50,10 +61,13 @@ class JobExtractor:
                 "'max_pages' must be a positive integer or None"
             )
 
-        # Store the validated configuration and API client for use across extractor methods.
         self.client = client
-        self.countries = countries
-        self.roles = roles
+        self.countries = list(dict.fromkeys(
+            country.strip().lower() for country in countries
+        ))
+        self.roles = list(dict.fromkeys(
+            role.strip().lower() for role in roles
+        ))
         self.results_per_page = results_per_page
         self.max_pages = max_pages
 
@@ -62,21 +76,16 @@ class JobExtractor:
         Calculate the number of pages to fetch based on Adzuna's reported result count and the configured page limit.
         """
 
-        # Zero matching jobs means there are no pages to fetch.
-        # Negative counts are rejected by _extract_search().
         if total_results == 0:
             return 0
 
-        # Include the last page even when it contains fewer jobs.
         total_pages = math.ceil(
             total_results / self.results_per_page
         )
 
-        # Enforce safety cap without requesting unnecessary pages.
         if self.max_pages is not None:
             return min(total_pages, self.max_pages)
 
-        # None means pagination is not limited by our configuration.
         return total_pages
 
     def _prepare_jobs(
@@ -89,8 +98,6 @@ class JobExtractor:
         """
         Validate and enrich one page of extracted jobs.
         """
-        # A missing key indicates an unexpected API response, not
-        # a valid page containing zero jobs.
         if "results" not in response:
             raise ValueError(
                 "Adzuna response is missing 'results'"
@@ -117,12 +124,8 @@ class JobExtractor:
                 )
                 continue
 
-            # Copy the API record so enrichment does not mutate
-            # the original response data.
             enriched_job = dict(job)
 
-            # Record how and when our pipeline discovered the job.
-            # These are pipeline metadata, not Adzuna job fields.
             enriched_job["search_country"] = country
             enriched_job["search_role"] = role
             enriched_job["ingested_at"] = ingested_at
@@ -160,7 +163,6 @@ class JobExtractor:
             params=params
         )
 
-        # Missing count must not be interpreted as zero matches.
         if "count" not in first_page:
             raise ValueError(
                 "Adzuna response is missing 'count'"
@@ -205,8 +207,6 @@ class JobExtractor:
             pages_to_fetch
         )
 
-        # Adzuna returned no records on page 1.
-        # There is nothing to paginate, so stop this search.
         if not first_page["results"]:
             logger.info(
                 "No results returned: country=%s, role=%s, page=1; "
@@ -216,8 +216,6 @@ class JobExtractor:
             )
             return
 
-        # Adzuna returned records, but all were rejected.
-        # Do not terminate the search; later pages may contain valid jobs.
         if not first_batch:
             logger.warning(
                 "All job records rejected: country=%s, role=%s, page=1",
@@ -233,11 +231,8 @@ class JobExtractor:
                 len(first_batch)
             )
 
-            # Yield a completed page immediately instead of accumulating
-            # all pages in memory.
             yield first_batch
 
-        # Page 1 has already been fetched and processed.
         for page in range(2, pages_to_fetch + 1):
             response = self.client.fetch_page(
                 country=country,
@@ -251,7 +246,6 @@ class JobExtractor:
                 ingested_at=ingested_at
             )
 
-            # Adzuna returned no records. Stop pagination.
             if not response["results"]:
                 logger.info(
                     "No results returned: country=%s, role=%s, page=%s; "
@@ -262,8 +256,6 @@ class JobExtractor:
                 )
                 break
 
-            # Adzuna returned records, but all were rejected.
-            # Skip this batch and try the next page.
             if not batch:
                 logger.warning(
                     "All job records rejected: country=%s, role=%s, page=%s",
@@ -283,19 +275,14 @@ class JobExtractor:
 
             yield batch
 
-    def extract(
-            self
-    ) -> Iterator[list[dict[str, Any]]]:
+    def extract(self) -> Iterator[list[dict[str, Any]]]:
         """
         Yield job batches across all configured countries and roles.
         """
-
-        # Create one UTC timestamp for the entire extraction run
         ingested_at = datetime.now(timezone.utc).isoformat()
 
         for country in self.countries:
             for role in self.roles:
-                # Forward each batch directly to the caller.
                 yield from self._extract_search(
                     country=country,
                     role=role,
