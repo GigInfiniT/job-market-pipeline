@@ -4,8 +4,6 @@ from typing import Any
 import pandas as pd
 import numpy as np
 
-
-# Create a logger for this module using its Python module name.
 logger = logging.getLogger(__name__)
 
 
@@ -22,7 +20,6 @@ class JobTransformer:
             - Prepare dimension, fact and search-match datasets
     """
 
-    # Fields that every usable job record must contain.
     REQUIRED_COLUMNS = (
         "id",
         "title",
@@ -32,9 +29,7 @@ class JobTransformer:
         "search_role"
     )
 
-    # Fields that will undergo text cleaning.
     TEXT_COLUMNS = [
-        "id",
         "title",
         "description",
         "company_name",
@@ -55,7 +50,6 @@ class JobTransformer:
         """
         Convert raw job records into a DataFrame.
         """
-        # Validate the structure of the input.
         if not isinstance(jobs, list):
             raise TypeError("Expected a list of job dictionaries")
 
@@ -67,7 +61,6 @@ class JobTransformer:
 
         df = pd.DataFrame(jobs)
 
-        # Identify required columns missing from the entire dataset.
         missing = set(self.REQUIRED_COLUMNS) - set(df.columns)
 
         if missing:
@@ -113,8 +106,24 @@ class JobTransformer:
                     else None
                 )
 
-        # Remove the original nested objects after extracting their fields.
         return df.drop(columns=list(nested_fields))
+
+    @staticmethod
+    def _normalize_job_id(value: Any) -> str | None:
+        """Normalize valid job identifiers to strings."""
+
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+
+        if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+            return str(value)
+
+        if isinstance(value, (float, np.floating)):
+            if np.isfinite(value) and value.is_integer():
+                return str(int(value))
+
+        return None
 
     def clean_text_fields(
         self, df: pd.DataFrame
@@ -124,27 +133,23 @@ class JobTransformer:
         """
 
         # Preserve numeric job identifiers as strings.
-        df["id"] = df["id"].map(
-            lambda value: str(value).strip()
-            if pd.notna(value)
-            else None
-        )
+        df["id"] = df["id"].map(self._normalize_job_id)
+            
 
         for column in self.TEXT_COLUMNS:
 
             if column not in df.columns:
                 df[column] = None
 
-            # Normalize whitespace and treat empty strings as missing values.
             df[column] = (
                 df[column]
                 .where(df[column].map(lambda value: isinstance(value, str)))
+                .astype("string")
                 .str.split()
                 .str.join(" ")
-                .replace("", None)
+                .replace("", pd.NA)
             )
 
-        # Standardize search values for consistent matching and grouping.
         df["search_country"] = df["search_country"].str.lower()
         df["search_role"] = df["search_role"].str.lower()
 
@@ -170,7 +175,6 @@ class JobTransformer:
                 regex=True,
             )
 
-            # Convert salary values to numbers; unparseable values become NaN.
             df[column] = pd.to_numeric(
                 original,
                 errors="coerce"
@@ -191,7 +195,6 @@ class JobTransformer:
                 errors="coerce"
             )
 
-        # Parse timestamps
         for column in ["created", "ingested_at"]:
             df[column] = pd.to_datetime(
                 df[column],
@@ -219,6 +222,7 @@ class JobTransformer:
         df["location_area"] = df["location_area"].map(
             lambda value: value
             if isinstance(value, list)
+            and value
             and all(isinstance(item, str) for item in value)
             else None
         )
@@ -232,7 +236,6 @@ class JobTransformer:
         Reject records that fail essential quality checks.
         """
 
-        # Reject records missing essential information.
         valid = df[list(self.REQUIRED_COLUMNS)].notna().all(axis=1)
 
         rejected = int((~valid).sum())
@@ -243,8 +246,6 @@ class JobTransformer:
                 rejected
             )
 
-        # Keep only records that passed the required-field checks,
-        # and create an independent copy for further validation.
         df = df.loc[valid].copy()
 
         # Log malformed salary values detected during type conversion.
@@ -258,7 +259,7 @@ class JobTransformer:
                     column
                 )
 
-        # Normalize negative and non-finite salary values.
+        # Identify negative and non-finite salary values.
         for column in ["salary_min", "salary_max"]:
             invalid_range = (
                 df[column].notna()
@@ -277,10 +278,9 @@ class JobTransformer:
                     column
                 )
 
-            # Replace negative and non-finite salaries with NaN.
-            df.loc[invalid_range, column] = float("nan")
+            df.loc[invalid_range, column] = np.nan
 
-        # Normalize inconsistent salary bounds.
+        # Identify inconsistent salary bounds.
         invalid_salary_range = (
             df["salary_min"].notna()
             & df["salary_max"].notna()
@@ -300,7 +300,7 @@ class JobTransformer:
         df.loc[
             invalid_salary_range,
             ["salary_min", "salary_max"]
-        ] = float("nan")
+        ] = np.nan
 
         # Normalize invalid geographical coordinates.
         for column, minimum, maximum in [
@@ -323,9 +323,8 @@ class JobTransformer:
 
             # Replace out-of-range coordinates with NaN while
             # preserving the affected job records.
-            df.loc[invalid_coordinates, column] = float("nan")
+            df.loc[invalid_coordinates, column] = np.nan
 
-        # Remove temporary validation flags.
         return df.drop(
             columns=["_invalid_salary_min", "_invalid_salary_max"]
         )
@@ -338,15 +337,20 @@ class JobTransformer:
         """
 
         # Give source fields analytical names.
-        df["job_id"] = df["id"]
-        df["country_code"] = df["search_country"]
+        df = df.rename(
+            columns={
+                "id": "job_id",
+                "search_country": "country_code"
+            }
+        )
+
+        # Calendar attributes are derived from UTC-normalised timestamps.
 
         # Create a YYYYMMDD date key.
         df["date_key"] = (
             df["created"].dt.strftime("%Y%m%d").astype(int)
         )
 
-        # Extract date attributes.
         df["full_date"] = df["created"].dt.date
         df["year"] = df["created"].dt.year
         df["quarter"] = df["created"].dt.quarter
@@ -372,7 +376,11 @@ class JobTransformer:
 
         # Keep the latest copy of each job within this batch.
         jobs = (
-            df.sort_values("ingested_at", kind="stable")
+            df.sort_values(
+                "ingested_at",
+                kind="stable",
+                na_position="first"
+            )
             .drop_duplicates(
                 subset=["country_code", "job_id"],
                 keep="last"
@@ -410,22 +418,24 @@ class JobTransformer:
             .sum(axis=1)
         )
 
+        # Prefer records with location area present.
+        dim_location["_has_location_area"] = (
+            dim_location["location_area"]
+            .notna()
+        )
+
         # Keep one location per country/name combination.
         dim_location = (
             dim_location.sort_values(
-                [
-                    "_coordinate_count",
-                    "latitude",
-                    "longitude"
-                ],
-                ascending=[False, True, True],
+                ["_coordinate_count", "_has_location_area"],
+                ascending=False,
                 kind="stable"
             )
             .drop_duplicates(
                 subset=["country_code", "location_name"],
                 keep="first"
             )
-            .drop(columns="_coordinate_count")
+            .drop(columns=["_coordinate_count", "_has_location_area"])
             .copy()
         )
 
@@ -474,7 +484,6 @@ class JobTransformer:
             .copy()
         )
 
-        # Return five datasets with sequential row indexes.
         return {
             "dim_company": dim_company.reset_index(drop=True),
             "dim_location": dim_location.reset_index(drop=True),
@@ -496,13 +505,11 @@ class JobTransformer:
 
         logger.info("Raw records: %s", len(df))
 
-        # Run each transformation stage in order.
         df = self.flatten_nested_fields(df)
         df = self.clean_text_fields(df)
         df = self.convert_data_types(df)
         df = self.validate_records(df)
 
-        # Stop if every record failed validation.
         if df.empty:
             raise ValueError("No valid job records remain")
 
@@ -510,7 +517,6 @@ class JobTransformer:
 
         df = self.create_derived_fields(df)
 
-        # Organize records into the five output datasets.
         tables = self.split_schema_tables(df)
 
         for name, table in tables.items():

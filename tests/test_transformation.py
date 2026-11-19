@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 import pytest
 
 from job_market_pipeline.transform.job_transformer import JobTransformer
@@ -48,11 +49,9 @@ def sample_jobs():
             "longitude": None,
             "salary_min": None,
             "salary_max": None
-        },
+        }
     ]
 
-
-# 1. INPUT VALIDATION
 
 def test_create_dataframe(transformer, sample_jobs):
     df = transformer.create_dataframe(sample_jobs)
@@ -79,8 +78,6 @@ def test_empty_input(transformer):
     with pytest.raises(ValueError, match="No job records provided"):
         transformer.transform([])
 
-
-# 2. NESTED FIELDS AND TEXT CLEANING
 
 def test_flatten_nested_fields(transformer, sample_jobs):
     df = transformer.create_dataframe(sample_jobs)
@@ -125,6 +122,36 @@ def test_numeric_job_id(transformer, sample_jobs):
     assert "101" in tables["fact_jobs"]["job_id"].tolist()
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (" 123 ", "123"),
+        ("abc123", "abc123"),
+        ("   ", None),
+        (123, "123"),
+        (np.int64(123), "123"),
+        (123.0, "123"),
+        (123.45, None),
+        (True, None),
+        (None, None),
+        (float("nan"), None),
+        (float("inf"), None),
+        ([], None),
+        ({}, None)
+    ]
+)
+def test_normalize_job_id(transformer, value, expected):
+    assert transformer._normalize_job_id(value) == expected
+
+def test_whitespace_only_job_id(transformer, sample_jobs):
+    sample_jobs[0]["id"] = "   "
+
+    tables = transformer.transform(sample_jobs)
+
+    assert len(tables["fact_jobs"]) == 1
+    assert tables["fact_jobs"].iloc[0]["job_id"] == "102"
+
+
 def test_missing_nested_fields(transformer, sample_jobs):
     sample_jobs[0]["company"] = None
     sample_jobs[0]["location"] = None
@@ -132,14 +159,12 @@ def test_missing_nested_fields(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
     fact = tables["fact_jobs"]
 
-    job = fact.loc[fact["job_id"] == "101"].iloc[0]
+    job = fact[fact["job_id"] == "101"].iloc[0]
 
     assert pd.isna(job["company_name"])
     assert pd.isna(job["location_name"])
     assert len(fact) == 2
 
-
-# 3. DATA TYPE CONVERSION
 
 def test_convert_data_types(transformer, sample_jobs):
     df = transformer.create_dataframe(sample_jobs)
@@ -153,6 +178,18 @@ def test_convert_data_types(transformer, sample_jobs):
     assert pd.isna(result.loc[1, "salary_is_predicted"])
     assert str(result["created"].dt.tz) == "UTC"
 
+def test_boolean_salary_prediction(transformer, sample_jobs):
+    sample_jobs[0]["salary_is_predicted"] = True
+    sample_jobs[1]["salary_is_predicted"] = False
+
+    df = transformer.create_dataframe(sample_jobs)
+    df = transformer.flatten_nested_fields(df)
+    df = transformer.clean_text_fields(df)
+    result = transformer.convert_data_types(df)
+
+    assert result.loc[0, "salary_is_predicted"] == True
+    assert result.loc[1, "salary_is_predicted"] == False
+
 
 def test_invalid_salary(transformer, sample_jobs):
     sample_jobs[0]["salary_min"] = "invalid"
@@ -160,7 +197,7 @@ def test_invalid_salary(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
     fact = tables["fact_jobs"]
 
-    job = fact.loc[fact["job_id"] == "101"].iloc[0]
+    job = fact[fact["job_id"] == "101"].iloc[0]
 
     assert pd.isna(job["salary_min"])
     assert len(fact) == 2
@@ -171,8 +208,9 @@ def test_infinite_salary(transformer, sample_jobs):
     sample_jobs[0]["salary_max"] = "-inf"
 
     tables = transformer.transform(sample_jobs)
+    fact = tables["fact_jobs"]
 
-    job = tables["fact_jobs"].loc[
+    job = fact[
         tables["fact_jobs"]["job_id"] == "101"
     ].iloc[0]
 
@@ -186,7 +224,7 @@ def test_negative_salary(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
     fact = tables["fact_jobs"]
 
-    job = fact.loc[fact["job_id"] == "101"].iloc[0]
+    job = fact[fact["job_id"] == "101"].iloc[0]
 
     assert pd.isna(job["salary_min"])
     assert job["salary_max"] == 60000
@@ -199,7 +237,7 @@ def test_inconsistent_salary_range(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
     fact = tables["fact_jobs"]
 
-    job = fact.loc[fact["job_id"] == "101"].iloc[0]
+    job = fact[fact["job_id"] == "101"].iloc[0]
 
     assert pd.isna(job["salary_min"])
     assert pd.isna(job["salary_max"])
@@ -210,10 +248,12 @@ def test_invalid_coordinates(transformer, sample_jobs):
     sample_jobs[0]["longitude"] = -250
 
     tables = transformer.transform(sample_jobs)
-    location = tables["dim_location"].iloc[0]
+    location = tables["dim_location"]
 
-    assert pd.isna(location["latitude"])
-    assert pd.isna(location["longitude"])
+    result = location[location["location_name"] == "London"].iloc[0]
+
+    assert pd.isna(result["latitude"])
+    assert pd.isna(result["longitude"])
 
 
 def test_invalid_location_area(transformer, sample_jobs):
@@ -226,8 +266,6 @@ def test_invalid_location_area(transformer, sample_jobs):
 
     assert result.loc[0, "location_area"] is None
 
-
-# 4. RECORD VALIDATION
 
 def test_missing_required_value(transformer, sample_jobs):
     sample_jobs[0]["title"] = None
@@ -264,13 +302,11 @@ def test_invalid_ingested_timestamp(transformer, sample_jobs):
     assert tables["dim_date"]["date_key"].tolist() == [20261010]
 
 
-# 5. DERIVED FIELDS AND DEDUPLICATION
-
 def test_date_attributes(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
     dates = tables["dim_date"]
 
-    date = dates.loc[dates["date_key"] == 20261010].iloc[0]
+    date = dates[dates["date_key"] == 20261010].iloc[0]
 
     assert date["year"] == 2026
     assert date["quarter"] == 4
@@ -283,7 +319,7 @@ def test_duplicate_job(transformer, sample_jobs):
     duplicate = sample_jobs[0].copy()
 
     duplicate["title"] = "Senior Data Engineer"
-    duplicate["ingested_at"] = "2026-10-15T10:00:00Z"
+    duplicate["ingested_at"] = "2026-10-09T10:00:00Z"
     duplicate["search_role"] = "Senior Data Engineer"
 
     sample_jobs.append(duplicate)
@@ -295,11 +331,13 @@ def test_duplicate_job(transformer, sample_jobs):
 
     assert len(fact) == 2
 
-    job = fact.loc[fact["job_id"] == "101"].iloc[0]
-    assert job["title"] == "Senior Data Engineer"
+    job = fact[fact["job_id"] == "101"].iloc[0]
+    assert job["title"] == "Data Engineer"
 
-    job_matches = matches.loc[matches["job_id"] == "101"]
+    job_matches = matches[matches["job_id"] == "101"]
     assert len(job_matches) == 2
+
+    assert job["ingested_at"] == pd.Timestamp("2026-10-11T10:00:00Z")
 
 
 def test_same_id_different_countries(transformer, sample_jobs):
@@ -339,8 +377,6 @@ def test_location_prefers_complete_coordinates(transformer, sample_jobs):
     assert locations.iloc[0]["longitude"] == -0.1278
 
 
-# 6. FINAL OUTPUT
-
 def test_five_output_tables(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
 
@@ -349,7 +385,7 @@ def test_five_output_tables(transformer, sample_jobs):
         "dim_location",
         "dim_date",
         "fact_jobs",
-        "job_search_matches",
+        "job_search_matches"
     }
 
     assert all(
