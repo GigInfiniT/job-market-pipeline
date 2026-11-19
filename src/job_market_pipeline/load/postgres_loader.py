@@ -46,6 +46,10 @@ class PostgresLoader:
     }
 
     def __init__(self):
+        """
+        Initialize the PostgreSQL loader and create a SQLAlchemy engine
+        using database configuration retrieved from application settings.
+        """
         settings = get_settings()
 
         database_url = URL.create(
@@ -61,6 +65,13 @@ class PostgresLoader:
 
     @staticmethod
     def clean_value(value):
+        """
+        Normalize individual Pandas and NumPy values into Python-native
+        types suitable for SQLAlchemy database parameter binding.
+
+        Converts missing values to None, Pandas timestamps to Python
+        datetime objects, and NumPy scalars to native Python values.
+        """
         if value is None:
             return None
 
@@ -82,6 +93,12 @@ class PostgresLoader:
         return value.item() if hasattr(value, "item") else value
 
     def record_batches(self, df):
+        """
+        Yield DataFrame records as dictionaries in configurable batches.
+
+        Normalizes individual values before yielding each batch to
+        support consistent database parameter binding.
+        """
         for start in range(0, len(df), self.BATCH_SIZE):
             batch = df.iloc[start:start + self.BATCH_SIZE]
 
@@ -94,6 +111,12 @@ class PostgresLoader:
             ]
 
     def load_companies(self, connection, df):
+        """
+        Insert company records into the dim_company table in batches.
+
+        Ignore existing company names to prevent duplicate dimension
+        records.
+        """
         if df.empty:
             logger.info("No company records to load")
             return
@@ -110,6 +133,12 @@ class PostgresLoader:
         logger.info("Processed %s companies", len(df))
 
     def load_locations(self, connection, df):
+        """
+        Insert location records into the dim_location table in batches.
+
+        For existing locations, populate missing latitude, longitude,
+        and location area values while preserving existing non-null values.
+        """
         if df.empty:
             logger.info("No location records to load")
             return
@@ -129,7 +158,15 @@ class PostgresLoader:
                 :longitude,
                 CAST(:location_area AS text[])
             )
-            ON CONFLICT (country_code, location_name) DO NOTHING
+            ON CONFLICT (country_code, location_name)
+            DO UPDATE SET
+                latitude = COALESCE(dim_location.latitude, EXCLUDED.latitude),
+                longitude = COALESCE(dim_location.longitude, EXCLUDED.longitude),
+                location_area = COALESCE(dim_location.location_area, EXCLUDED.location_area)
+            WHERE
+                (dim_location.latitude IS NULL AND EXCLUDED.latitude IS NOT NULL)
+                OR (dim_location.longitude IS NULL AND EXCLUDED.longitude IS NOT NULL)
+                OR (dim_location.location_area IS NULL AND EXCLUDED.location_area IS NOT NULL)
         """)
 
         for batch in self.record_batches(df):
@@ -138,6 +175,11 @@ class PostgresLoader:
         logger.info("Processed %s locations", len(df))
 
     def load_dates(self, connection, df):
+        """
+        Insert date dimension records into the dim_date table in batches.
+
+        Ignore existing records identified by their date key.
+        """
         if df.empty:
             logger.info("No date records to load")
             return
@@ -171,6 +213,12 @@ class PostgresLoader:
 
     @staticmethod
     def get_company_ids(connection, df):
+        """
+        Retrieve company IDs for distinct, non-null company names
+        present in the input DataFrame.
+
+        Return a dictionary mapping company names to their database IDs.
+        """
         names = df["company_name"].dropna().unique().tolist()
 
         if not names:
@@ -191,6 +239,13 @@ class PostgresLoader:
 
     @staticmethod
     def get_location_ids(connection, df):
+        """
+        Retrieve location IDs for distinct country and location name
+        combinations present in the input DataFrame.
+
+        Return a dictionary mapping location identifiers to their
+        corresponding database IDs.
+        """
         locations = (
             df[["country_code", "location_name"]]
             .dropna()
@@ -228,6 +283,13 @@ class PostgresLoader:
         }
 
     def load_jobs(self, connection, df):
+        """
+        Insert job records into the fact_jobs table in batches.
+
+        Resolve company and location foreign keys before insertion,
+        and update existing records only when the incoming ingestion
+        timestamp is newer than the stored timestamp.
+        """
         if df.empty:
             logger.info("No job records to load")
             return
@@ -335,6 +397,13 @@ class PostgresLoader:
         logger.info("Processed %s jobs", len(df))
 
     def load_search_matches(self, connection, df):
+        """
+        Insert job-to-search-role associations into the
+        job_search_matches table in batches.
+
+        Ignore existing associations identified by their country code,
+        job ID, and search role.
+        """
         if df.empty:
             logger.info("No search matches to load")
             return
@@ -360,6 +429,13 @@ class PostgresLoader:
         logger.info("Processed %s search matches", len(df))
 
     def load(self, tables):
+        """
+        Validate the required input tables and columns, then load all
+        dimension, fact, and relationship records into PostgreSQL.
+
+        Execute the database loading operations within a single transaction
+        to ensure atomicity, logging and re-raising any loading exceptions.
+        """
         missing = set(self.REQUIRED_TABLES) - set(tables)
 
         if missing:
@@ -395,4 +471,20 @@ class PostgresLoader:
         logger.info("PostgreSQL load completed successfully")
 
     def close(self):
+        """
+        Dispose of the SQLAlchemy engine and release its pooled
+        database connections.
+        """
         self.engine.dispose()
+
+    def __enter__(self) -> "PostgresLoader":
+        """
+        Return the loader instance for use as a context manager.
+        """
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        """
+        Close the loader when exiting its context manager.
+        """
+        self.close()
