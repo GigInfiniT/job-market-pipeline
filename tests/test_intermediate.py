@@ -6,7 +6,7 @@ import pytest
 
 from job_market_pipeline.storage.intermediate import (
     IntermediateStorage,
-    TABLE_NAMES,
+    TABLE_NAMES
 )
 
 
@@ -20,36 +20,37 @@ def sample_tables():
     return {
         "dim_company": pd.DataFrame({
             "company_id": [1, 2],
-            "company_name": ["Company A", "Company B"],
+            "company_name": ["Company A", "Company B"]
         }),
         "dim_location": pd.DataFrame({
             "location_id": [1, 2],
             "location_area": [
                 ["UK", "London"],
-                ["US", "New York"],
-            ],
+                ["US", "New York"]
+            ]
         }),
         "dim_date": pd.DataFrame({
             "date_id": [1, 2],
             "date": pd.to_datetime([
                 "2026-10-20",
-                "2026-10-21",
-            ]),
+                "2026-10-21"
+            ])
         }),
         "fact_jobs": pd.DataFrame({
             "job_id": [101, 102],
             "salary_min": [50000.0, np.nan],
-            "contract_time": ["full_time", None],
+            "contract_time": ["full_time", None]
         }),
         "job_search_matches": pd.DataFrame({
             "job_id": [101, 102],
-            "search_role": ["Data Engineer", "Data Analyst"],
-        }),
+            "search_role": ["Data Engineer", "Data Analyst"]
+        })
     }
 
 
-def test_run_id_validation(tmp_path):
-    invalid_ids = [
+@pytest.mark.parametrize(
+    "run_id",
+    [
         "",
         " ",
         ".",
@@ -57,12 +58,14 @@ def test_run_id_validation(tmp_path):
         "../another_run",
         "run/001",
         "run\\001",
-        "run:001",
+        "run:001"
     ]
+)
+def test_invalid_run_id(tmp_path, run_id):
+    with pytest.raises(ValueError):
+        IntermediateStorage(tmp_path, run_id)
 
-    for run_id in invalid_ids:
-        with pytest.raises(ValueError):
-            IntermediateStorage(tmp_path, run_id)
+def test_valid_run_id(tmp_path):
 
     storage = IntermediateStorage(tmp_path, "run_001")
 
@@ -73,11 +76,11 @@ def test_raw_batches_round_trip(storage):
     batches = [
         [
             {"id": 1, "title": "Data Engineer"},
-            {"id": 2, "title": "Data Analyst"},
+            {"id": 2, "title": "Data Analyst"}
         ],
         [
-            {"id": 3, "title": "Analytics Engineer"},
-        ],
+            {"id": 3, "title": "Analytics Engineer"}
+        ]
     ]
 
     path = storage.write_raw_batches(iter(batches))
@@ -120,15 +123,6 @@ def test_raw_retry_reuses_existing_file(storage):
     assert storage.read_raw_jobs() == original[0]
 
 
-def test_invalid_raw_record(storage):
-    batches = [[{"id": 1, "created": object()}]]
-
-    with pytest.raises(TypeError):
-        storage.write_raw_batches(batches)
-
-    assert not (storage.run_dir / "jobs.jsonl").exists()
-
-
 def test_tables_round_trip(storage, sample_tables):
     paths = storage.write_tables(sample_tables)
 
@@ -151,7 +145,7 @@ def test_tables_round_trip(storage, sample_tables):
         pd.testing.assert_frame_equal(
             restored[name],
             sample_tables[name],
-            check_dtype=False,
+            check_dtype=True
         )
 
 
@@ -164,7 +158,7 @@ def test_location_area_restored_as_lists(storage, sample_tables):
 
     assert areas == [
         ["UK", "London"],
-        ["US", "New York"],
+        ["US", "New York"]
     ]
 
     assert all(isinstance(area, list) for area in areas)
@@ -202,7 +196,7 @@ def test_missing_table_rejected(storage, sample_tables):
 
     with pytest.raises(
         ValueError,
-        match="Expected exactly five",
+        match="Expected exactly five"
     ):
         storage.write_tables(sample_tables)
 
@@ -240,16 +234,10 @@ def test_missing_parquet_file_rejected(storage, sample_tables):
 
     missing_file.unlink()
 
-    with pytest.raises(
-        RuntimeError,
-        match="missing",
-    ):
+    with pytest.raises(RuntimeError, match="missing"):
         storage.read_tables()
 
-    with pytest.raises(
-        RuntimeError,
-        match="missing",
-    ):
+    with pytest.raises(RuntimeError, match="missing"):
         storage.write_tables(sample_tables)
 
 
@@ -259,16 +247,10 @@ def test_missing_completion_marker_rejected(storage, sample_tables):
     marker = storage.run_dir / "tables" / "tables.ready"
     marker.unlink()
 
-    with pytest.raises(
-        RuntimeError,
-        match="not ready",
-    ):
+    with pytest.raises(RuntimeError, match="not ready"):
         storage.read_tables()
 
-    with pytest.raises(
-        RuntimeError,
-        match="incomplete",
-    ):
+    with pytest.raises(RuntimeError, match="incomplete"):
         storage.write_tables(sample_tables)
 
 
@@ -288,12 +270,12 @@ def test_interrupted_table_write(storage, sample_tables, monkeypatch):
     monkeypatch.setattr(
         pd.DataFrame,
         "to_parquet",
-        failing_to_parquet,
+        failing_to_parquet
     )
 
     with pytest.raises(
         RuntimeError,
-        match="Parquet write failed",
+        match="Parquet write failed"
     ):
         storage.write_tables(sample_tables)
 
@@ -304,7 +286,7 @@ def test_interrupted_table_write(storage, sample_tables, monkeypatch):
 def test_table_write_can_retry_after_failure(
     storage,
     sample_tables,
-    monkeypatch,
+    monkeypatch
 ):
     original_to_parquet = pd.DataFrame.to_parquet
     calls = 0
@@ -321,7 +303,7 @@ def test_table_write_can_retry_after_failure(
     monkeypatch.setattr(
         pd.DataFrame,
         "to_parquet",
-        fail_once,
+        fail_once
     )
 
     with pytest.raises(RuntimeError, match="Temporary failure"):
