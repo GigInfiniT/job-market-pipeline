@@ -102,7 +102,7 @@ class IntermediateStorage:
                     if column != "location_area":
                         table[column] = table[column].where(
                             table[column].notna(),
-                            None,
+                            None
                         )
 
                 table.to_parquet(
