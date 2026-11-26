@@ -57,9 +57,7 @@ def test_parquet_roundtrip(tmp_path):
     # PyArrow may restore nested lists as NumPy arrays.
     # Convert them back to Python lists.
     restored["location_area"] = restored["location_area"].map(
-        lambda value: value.tolist()
-        if hasattr(value, "tolist")
-        else value
+        lambda value: value.tolist() if hasattr(value, "tolist") else value
     )
 
     # Verify that the restored DataFrame matches the original.

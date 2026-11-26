@@ -17,9 +17,7 @@ def test_clean_value_converts_missing_values():
 def test_clean_value_converts_data_types():
     timestamp = pd.Timestamp("2026-10-17 12:30:00")
 
-    assert isinstance(
-        PostgresLoader.clean_value(timestamp), datetime
-    )
+    assert isinstance(PostgresLoader.clean_value(timestamp), datetime)
     assert isinstance(PostgresLoader.clean_value(np.int64(42)), int)
     assert isinstance(PostgresLoader.clean_value(np.float64(25.5)), float)
     assert isinstance(PostgresLoader.clean_value(np.bool_(True)), bool)
@@ -50,10 +48,12 @@ def test_clean_value_rejects_unsupported_non_scalars():
 
 
 def test_record_batches_respects_batch_size():
-    df = pd.DataFrame({
-        "job_id": ["101", "102", "103", "104", "105"],
-        "title": ["A", "B", "C", "D", "E"]
-    })
+    df = pd.DataFrame(
+        {
+            "job_id": ["101", "102", "103", "104", "105"],
+            "title": ["A", "B", "C", "D", "E"],
+        }
+    )
 
     loader = PostgresLoader.__new__(PostgresLoader)
     loader.BATCH_SIZE = 2
@@ -62,20 +62,13 @@ def test_record_batches_respects_batch_size():
 
     assert [len(batch) for batch in batches] == [2, 2, 1]
 
-    job_ids = [
-        record["job_id"]
-        for batch in batches
-        for record in batch
-    ]
+    job_ids = [record["job_id"] for batch in batches for record in batch]
 
     assert job_ids == ["101", "102", "103", "104", "105"]
 
 
 def test_record_batches_converts_values():
-    df = pd.DataFrame({
-        "job_id": [101, 102],
-        "salary": [np.nan, 2500.0]
-    })
+    df = pd.DataFrame({"job_id": [101, 102], "salary": [np.nan, 2500.0]})
 
     loader = PostgresLoader.__new__(PostgresLoader)
     loader.BATCH_SIZE = 2
@@ -83,18 +76,12 @@ def test_record_batches_converts_values():
     batches = list(loader.record_batches(df))
 
     assert batches == [
-        [
-            {"job_id": 101, "salary": None},
-            {"job_id": 102, "salary": 2500.0}
-        ]
+        [{"job_id": 101, "salary": None}, {"job_id": 102, "salary": 2500.0}]
     ]
 
 
 def test_record_batches_does_not_mutate_dataframe():
-    df = pd.DataFrame({
-        "job_id": [101, 102],
-        "salary": [np.nan, 2500.0]
-    })
+    df = pd.DataFrame({"job_id": [101, 102], "salary": [np.nan, 2500.0]})
 
     original = df.copy(deep=True)
 
@@ -114,10 +101,7 @@ def test_load_rejects_missing_tables():
 def test_load_rejects_non_dataframe_table():
     loader = PostgresLoader.__new__(PostgresLoader)
 
-    tables = {
-        name: pd.DataFrame()
-        for name in loader.REQUIRED_TABLES
-    }
+    tables = {name: pd.DataFrame() for name in loader.REQUIRED_TABLES}
 
     tables["dim_company"] = []
 
@@ -133,16 +117,13 @@ def test_load_rejects_missing_columns():
         for name, columns in loader.REQUIRED_COLUMNS.items()
     }
 
-    tables["dim_company"] = tables["dim_company"].drop(
-        columns=["company_name"]
-    )
+    tables["dim_company"] = tables["dim_company"].drop(columns=["company_name"])
 
     with pytest.raises(ValueError, match="missing columns"):
         loader.load(tables)
 
 
 class DummyConnection:
-
     def __init__(self):
         self.records = []
 
@@ -151,35 +132,26 @@ class DummyConnection:
 
 
 def make_job(company_name, location_name):
-    return pd.DataFrame({
-        "country_code": ["gb"],
-        "company_name": [company_name],
-        "location_name": [location_name]
-    })
+    return pd.DataFrame(
+        {
+            "country_code": ["gb"],
+            "company_name": [company_name],
+            "location_name": [location_name],
+        }
+    )
 
 
 def test_load_jobs_rejects_unresolved_company(monkeypatch):
     loader = PostgresLoader.__new__(PostgresLoader)
     connection = DummyConnection()
 
-    monkeypatch.setattr(
-        loader,
-        "get_company_ids",
-        lambda connection, df: {}
-    )
+    monkeypatch.setattr(loader, "get_company_ids", lambda connection, df: {})
 
-    monkeypatch.setattr(
-        loader,
-        "get_location_ids",
-        lambda connection, df: {}
-    )
+    monkeypatch.setattr(loader, "get_location_ids", lambda connection, df: {})
 
     df = make_job("Unknown Company", None)
 
-    with pytest.raises(
-        ValueError,
-        match="Company not found: Unknown Company"
-    ):
+    with pytest.raises(ValueError, match="Company not found: Unknown Company"):
         loader.load_jobs(connection, df)
 
     assert connection.records == []
@@ -189,24 +161,13 @@ def test_load_jobs_rejects_unresolved_location(monkeypatch):
     loader = PostgresLoader.__new__(PostgresLoader)
     connection = DummyConnection()
 
-    monkeypatch.setattr(
-        loader,
-        "get_company_ids",
-        lambda connection, df: {}
-    )
+    monkeypatch.setattr(loader, "get_company_ids", lambda connection, df: {})
 
-    monkeypatch.setattr(
-        loader,
-        "get_location_ids",
-        lambda connection, df: {}
-    )
+    monkeypatch.setattr(loader, "get_location_ids", lambda connection, df: {})
 
     df = make_job(None, "Unknown Location")
 
-    with pytest.raises(
-        ValueError,
-        match="Location not found: gb, Unknown Location"
-    ):
+    with pytest.raises(ValueError, match="Location not found: gb, Unknown Location"):
         loader.load_jobs(connection, df)
 
     assert connection.records == []
@@ -216,28 +177,16 @@ def test_load_jobs_allows_missing_company_and_location(monkeypatch):
     loader = PostgresLoader.__new__(PostgresLoader)
     connection = DummyConnection()
 
-    monkeypatch.setattr(
-        loader,
-        "get_company_ids",
-        lambda connection, df: {}
-    )
+    monkeypatch.setattr(loader, "get_company_ids", lambda connection, df: {})
 
-    monkeypatch.setattr(
-        loader,
-        "get_location_ids",
-        lambda connection, df: {}
-    )
+    monkeypatch.setattr(loader, "get_location_ids", lambda connection, df: {})
 
     df = make_job(None, None)
 
     loader.load_jobs(connection, df)
 
     assert connection.records == [
-        {
-            "country_code": "gb",
-            "company_id": None,
-            "location_id": None
-        }
+        {"country_code": "gb", "company_id": None, "location_id": None}
     ]
 
 
@@ -246,15 +195,11 @@ def test_load_jobs_maps_resolved_foreign_keys(monkeypatch):
     connection = DummyConnection()
 
     monkeypatch.setattr(
-        loader,
-        "get_company_ids",
-        lambda connection, df: {"Acme Corp": 10}
+        loader, "get_company_ids", lambda connection, df: {"Acme Corp": 10}
     )
 
     monkeypatch.setattr(
-        loader,
-        "get_location_ids",
-        lambda connection, df: {("gb", "London"): 20}
+        loader, "get_location_ids", lambda connection, df: {("gb", "London"): 20}
     )
 
     df = make_job("Acme Corp", "London")
@@ -262,9 +207,5 @@ def test_load_jobs_maps_resolved_foreign_keys(monkeypatch):
     loader.load_jobs(connection, df)
 
     assert connection.records == [
-        {
-            "country_code": "gb",
-            "company_id": 10,
-            "location_id": 20
-        }
+        {"country_code": "gb", "company_id": 10, "location_id": 20}
     ]

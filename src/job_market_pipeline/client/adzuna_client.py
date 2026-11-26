@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Any
+from typing import Any, Self
 
 import requests
 
@@ -21,42 +21,35 @@ class AdzunaClient:
         timeout: float = 15.0,
         max_retries: int = 3,
         backoff_factor: float = 1.5,
-        request_interval: float = 3.0
+        request_interval: float = 3.0,
     ) -> None:
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
             or timeout <= 0
         ):
-            raise ValueError(
-                "'timeout' must be a positive number"
-            )
+            raise ValueError("'timeout' must be a positive number")
 
         if (
-           isinstance(max_retries, bool)
-           or not isinstance(max_retries, int)
-           or max_retries < 0
-           ):
-            raise ValueError(
-                "'max_retries' must be a non-negative integer"
-            )
+            isinstance(max_retries, bool)
+            or not isinstance(max_retries, int)
+            or max_retries < 0
+        ):
+            raise ValueError("'max_retries' must be a non-negative integer")
 
         if (
             isinstance(backoff_factor, bool)
             or not isinstance(backoff_factor, (int, float))
             or backoff_factor < 0
         ):
-            raise ValueError(
-                "'backoff_factor' must be a non-negative number"
-            )
+            raise ValueError("'backoff_factor' must be a non-negative number")
 
         if (
             isinstance(request_interval, bool)
-            or not isinstance(request_interval, (int, float)) or request_interval < 0
+            or not isinstance(request_interval, (int, float))
+            or request_interval < 0
         ):
-            raise ValueError(
-                "'request_interval' must be a non-negative number"
-            )
+            raise ValueError("'request_interval' must be a non-negative number")
 
         settings = get_settings()
 
@@ -71,11 +64,8 @@ class AdzunaClient:
 
         self.last_request_time: float | None = None
 
-        # Reuse HTTP connections and request JSON responses by default.
         self.session = requests.Session()
-        self.session.headers.update(
-            {"Accept": "application/json"}
-        )
+        self.session.headers.update({"Accept": "application/json"})
 
     def _wait_for_rate_limit(self) -> None:
         """
@@ -94,12 +84,10 @@ class AdzunaClient:
         """
         Return the exponential backoff delay for a retry
         """
-        return self.backoff_factor * (2 ** attempt)
+        return self.backoff_factor * (2**attempt)
 
     def _request_with_retries(
-        self,
-        url: str,
-        params: dict[str, Any]
+        self, url: str, params: dict[str, Any]
     ) -> requests.Response:
         """
         Send a GET request with bounded retries.
@@ -111,11 +99,7 @@ class AdzunaClient:
             self.last_request_time = time.monotonic()
 
             try:
-                response = self.session.get(
-                    url,
-                    params=params,
-                    timeout=self.timeout
-                )
+                response = self.session.get(url, params=params, timeout=self.timeout)
 
                 response.raise_for_status()
 
@@ -123,13 +107,13 @@ class AdzunaClient:
 
             except (
                 requests.exceptions.Timeout,
-                requests.exceptions.ConnectionError
+                requests.exceptions.ConnectionError,
             ) as error:
                 logger.warning(
                     "%s on attempt %s/%s",
                     type(error).__name__,
                     attempt + 1,
-                    self.max_retries + 1
+                    self.max_retries + 1,
                 )
                 if attempt == self.max_retries:
                     raise
@@ -143,7 +127,7 @@ class AdzunaClient:
                     "HTTP %s on attempt %s/%s",
                     status_code,
                     attempt + 1,
-                    self.max_retries + 1
+                    self.max_retries + 1,
                 )
 
                 if (
@@ -157,74 +141,42 @@ class AdzunaClient:
             except requests.exceptions.RequestException:
                 raise
 
-            logger.info(
-                "Retrying request in %.2f seconds",
-                delay
-            )
+            logger.info("Retrying request in %.2f seconds", delay)
 
             time.sleep(delay)
 
     def fetch_page(
-        self,
-        country: str,
-        page: int,
-        params: dict[str, Any] | None = None
+        self, country: str, page: int, params: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """
         Fetch one page from the Adzuna job-search API.
         """
         if not isinstance(country, str) or not country.strip():
-            raise ValueError(
-                "'country' must be  a non-empty string."
-            )
+            raise ValueError("'country' must be a non-empty string.")
 
-        if (
-            isinstance(page, bool)
-            or not isinstance(page, int)
-            or page <= 0
-        ):
-            raise ValueError(
-                "'page' must be a positive integer"
-            )
+        if isinstance(page, bool) or not isinstance(page, int) or page <= 0:
+            raise ValueError("'page' must be a positive integer")
 
         country = country.strip().lower()
 
         url = f"{self.base_url}/jobs/{country}/search/{page}"
 
-        # Copy caller parameters so this method never mutates their dictionary.
         request_params = dict(params or {})
 
-        # Credentials come from application settings, not caller input.
-        request_params.update(
-            {
-                "app_id": self.app_id,
-                "app_key": self.app_key
-            }
-        )
+        request_params.update({"app_id": self.app_id, "app_key": self.app_key})
 
-        logger.info(
-            "Requesting Adzuna jobs: country=%s, page=%s",
-            country,
-            page
-        )
+        logger.info("Requesting Adzuna jobs: country=%s, page=%s", country, page)
 
-        response = self._request_with_retries(
-            url=url,
-            params=request_params
-        )
+        response = self._request_with_retries(url=url, params=request_params)
 
         try:
             data = response.json()
 
         except requests.exceptions.JSONDecodeError as error:
-            raise ValueError(
-                "Adzuna response is not valid JSON"
-            ) from error
+            raise ValueError("Adzuna response is not valid JSON") from error
 
         if not isinstance(data, dict):
-            raise TypeError(
-                "Adzuna response must be a JSON object (dictionary)"
-            )
+            raise TypeError("Adzuna response must be a JSON object (dictionary)")
 
         return data
 
@@ -234,9 +186,14 @@ class AdzunaClient:
         """
         self.session.close()
 
-    # Enable context-manager usage so the HTTP session is closed automatically.
-    def __enter__(self) -> "AdzunaClient":
+    def __enter__(self) -> Self:
+        """
+        Return the loader instance for use as a context manager.
+        """
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
+        """
+        Close the loader when exiting its context manager.
+        """
         self.close()

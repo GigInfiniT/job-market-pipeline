@@ -1,5 +1,5 @@
-import pandas as pd
 import numpy as np
+import pandas as pd
 import pytest
 
 from job_market_pipeline.transform.job_transformer import JobTransformer
@@ -23,15 +23,12 @@ def sample_jobs():
             "search_role": " Data Engineer ",
             "company": {"display_name": " Acme Ltd "},
             "category": {"label": " IT Jobs ", "tag": "it-jobs"},
-            "location": {
-                "display_name": " London ",
-                "area": ["UK", "London"]
-            },
+            "location": {"display_name": " London ", "area": ["UK", "London"]},
             "latitude": 51.5074,
             "longitude": -0.1278,
             "salary_min": 40000,
             "salary_max": 60000,
-            "salary_is_predicted": 1
+            "salary_is_predicted": 1,
         },
         {
             "id": "102",
@@ -41,15 +38,12 @@ def sample_jobs():
             "search_country": "GB",
             "search_role": "Data Analyst",
             "company": {"display_name": "Acme Ltd"},
-            "location": {
-                "display_name": "London",
-                "area": ["UK", "London"]
-            },
+            "location": {"display_name": "London", "area": ["UK", "London"]},
             "latitude": None,
             "longitude": None,
             "salary_min": None,
-            "salary_max": None
-        }
+            "salary_max": None,
+        },
     ]
 
 
@@ -137,11 +131,12 @@ def test_numeric_job_id(transformer, sample_jobs):
         (float("nan"), None),
         (float("inf"), None),
         ([], None),
-        ({}, None)
-    ]
+        ({}, None),
+    ],
 )
 def test_normalize_job_id(transformer, value, expected):
     assert transformer._normalize_job_id(value) == expected
+
 
 def test_whitespace_only_job_id(transformer, sample_jobs):
     sample_jobs[0]["id"] = "   "
@@ -178,6 +173,7 @@ def test_convert_data_types(transformer, sample_jobs):
     assert pd.isna(result.loc[1, "salary_is_predicted"])
     assert str(result["created"].dt.tz) == "UTC"
 
+
 def test_boolean_salary_prediction(transformer, sample_jobs):
     sample_jobs[0]["salary_is_predicted"] = True
     sample_jobs[1]["salary_is_predicted"] = False
@@ -210,9 +206,7 @@ def test_infinite_salary(transformer, sample_jobs):
     tables = transformer.transform(sample_jobs)
     fact = tables["fact_jobs"]
 
-    job = fact[
-        tables["fact_jobs"]["job_id"] == "101"
-    ].iloc[0]
+    job = fact[tables["fact_jobs"]["job_id"] == "101"].iloc[0]
 
     assert pd.isna(job["salary_min"])
     assert pd.isna(job["salary_max"])
@@ -351,9 +345,7 @@ def test_same_id_different_countries(transformer, sample_jobs):
 
     assert len(fact) == 3
 
-    countries = fact.loc[
-        fact["job_id"] == "101", "country_code"
-    ].tolist()
+    countries = fact.loc[fact["job_id"] == "101", "country_code"].tolist()
 
     assert set(countries) == {"gb", "us"}
 
@@ -385,13 +377,10 @@ def test_five_output_tables(transformer, sample_jobs):
         "dim_location",
         "dim_date",
         "fact_jobs",
-        "job_search_matches"
+        "job_search_matches",
     }
 
-    assert all(
-        isinstance(table, pd.DataFrame)
-        for table in tables.values()
-    )
+    assert all(isinstance(table, pd.DataFrame) for table in tables.values())
 
     assert len(tables["dim_company"]) == 1
     assert len(tables["dim_location"]) == 1

@@ -1,12 +1,12 @@
 import logging
 from datetime import date, datetime
+from typing import ClassVar, Self
 
 import pandas as pd
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
 from job_market_pipeline.config.settings import get_settings
-
 
 logger = logging.getLogger(__name__)
 
@@ -19,30 +19,48 @@ class PostgresLoader:
         "dim_location",
         "dim_date",
         "fact_jobs",
-        "job_search_matches"
+        "job_search_matches",
     )
 
-    REQUIRED_COLUMNS = {
+    REQUIRED_COLUMNS: ClassVar[dict[str, set[str]]] = {
         "dim_company": {"company_name"},
         "dim_location": {
-            "country_code", "location_name", "latitude",
-            "longitude", "location_area"
+            "country_code",
+            "location_name",
+            "latitude",
+            "longitude",
+            "location_area",
         },
         "dim_date": {
-            "date_key", "full_date", "year", "quarter",
-            "month", "day", "day_of_week"
+            "date_key",
+            "full_date",
+            "year",
+            "quarter",
+            "month",
+            "day",
+            "day_of_week",
         },
         "fact_jobs": {
-            "country_code", "job_id", "company_name",
-            "location_name", "date_key", "title", "description",
-            "category_label", "category_tag", "salary_min",
-            "salary_max", "salary_is_predicted", "contract_type",
-            "contract_time", "redirect_url", "adref",
-            "created_at", "ingested_at"
+            "country_code",
+            "job_id",
+            "company_name",
+            "location_name",
+            "date_key",
+            "title",
+            "description",
+            "category_label",
+            "category_tag",
+            "salary_min",
+            "salary_max",
+            "salary_is_predicted",
+            "contract_type",
+            "contract_time",
+            "redirect_url",
+            "adref",
+            "created_at",
+            "ingested_at",
         },
-        "job_search_matches": {
-            "country_code", "job_id", "search_role"
-        }
+        "job_search_matches": {"country_code", "job_id", "search_role"},
     }
 
     def __init__(self):
@@ -58,7 +76,7 @@ class PostgresLoader:
             password=settings.db_password,
             host=settings.db_host,
             port=settings.db_port,
-            database=settings.db_name
+            database=settings.db_name,
         )
 
         self.engine = create_engine(database_url, pool_pre_ping=True)
@@ -100,7 +118,7 @@ class PostgresLoader:
         support consistent database parameter binding.
         """
         for start in range(0, len(df), self.BATCH_SIZE):
-            batch = df.iloc[start:start + self.BATCH_SIZE]
+            batch = df.iloc[start : start + self.BATCH_SIZE]
 
             yield [
                 {
@@ -232,10 +250,7 @@ class PostgresLoader:
 
         result = connection.execute(query, {"names": names})
 
-        return {
-            row["company_name"]: row["company_id"]
-            for row in result.mappings()
-        }
+        return {row["company_name"]: row["company_id"] for row in result.mappings()}
 
     @staticmethod
     def get_location_ids(connection, df):
@@ -246,11 +261,7 @@ class PostgresLoader:
         Return a dictionary mapping location identifiers to their
         corresponding database IDs.
         """
-        locations = (
-            df[["country_code", "location_name"]]
-            .dropna()
-            .drop_duplicates()
-        )
+        locations = df[["country_code", "location_name"]].dropna().drop_duplicates()
 
         if locations.empty:
             return {}
@@ -269,13 +280,7 @@ class PostgresLoader:
                AND l.location_name = requested.location_name
         """)
 
-        result = connection.execute(
-            query,
-            {
-                "countries": countries,
-                "names": names
-            }
-        )
+        result = connection.execute(query, {"countries": countries, "names": names})
 
         return {
             (row["country_code"], row["location_name"]): row["location_id"]
@@ -374,14 +379,10 @@ class PostgresLoader:
                     company_id = company_ids.get(company_name)
 
                     if company_id is None:
-                        raise ValueError(
-                            f"Company not found: {company_name}"
-                        )
+                        raise ValueError(f"Company not found: {company_name}")
 
                 if location_name is not None:
-                    location_id = location_ids.get(
-                        (country_code, location_name)
-                    )
+                    location_id = location_ids.get((country_code, location_name))
 
                     if location_id is None:
                         raise ValueError(
@@ -460,9 +461,7 @@ class PostgresLoader:
                 self.load_locations(connection, tables["dim_location"])
                 self.load_dates(connection, tables["dim_date"])
                 self.load_jobs(connection, tables["fact_jobs"])
-                self.load_search_matches(
-                    connection, tables["job_search_matches"]
-                )
+                self.load_search_matches(connection, tables["job_search_matches"])
 
         except Exception:
             logger.exception("PostgreSQL load failed")
@@ -477,7 +476,7 @@ class PostgresLoader:
         """
         self.engine.dispose()
 
-    def __enter__(self) -> "PostgresLoader":
+    def __enter__(self) -> Self:
         """
         Return the loader instance for use as a context manager.
         """

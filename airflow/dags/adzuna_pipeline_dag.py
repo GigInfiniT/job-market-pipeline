@@ -1,9 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
-from airflow.sdk import DAG
 from airflow.providers.standard.operators.bash import BashOperator
-
+from airflow.sdk import DAG
 
 # Python interpreter inside the isolated Adzuna virtual environment.
 PYTHON = "/home/airflow/adzuna-venv/bin/python"
@@ -25,7 +24,7 @@ default_args = {
     "owner": "ugo",
     "depends_on_past": False,
     "retries": 2,
-    "retry_delay": timedelta(minutes=5)
+    "retry_delay": timedelta(minutes=5),
 }
 with DAG(
     dag_id="adzuna_job_market_pipeline",
@@ -38,32 +37,26 @@ with DAG(
     tags=["adzuna", "etl"],
     user_defined_filters={"safe_run_id": safe_run_id},
 ) as dag:
-
     extract = BashOperator(
         task_id="extract",
         bash_command=(
-            f"{PYTHON} -m job_market_pipeline.main "
-            f"extract --run-id '{RUN_ID}'"
+            f"{PYTHON} -m job_market_pipeline.main extract --run-id '{RUN_ID}'"
         ),
-        cwd=WORKDIR
+        cwd=WORKDIR,
     )
 
     transform = BashOperator(
         task_id="transform",
         bash_command=(
-            f"{PYTHON} -m job_market_pipeline.main "
-            f"transform --run-id '{RUN_ID}'"
+            f"{PYTHON} -m job_market_pipeline.main transform --run-id '{RUN_ID}'"
         ),
-        cwd=WORKDIR
+        cwd=WORKDIR,
     )
 
     load = BashOperator(
         task_id="load",
-        bash_command=(
-            f"{PYTHON} -m job_market_pipeline.main "
-            f"load --run-id '{RUN_ID}'"
-        ),
-        cwd=WORKDIR
+        bash_command=(f"{PYTHON} -m job_market_pipeline.main load --run-id '{RUN_ID}'"),
+        cwd=WORKDIR,
     )
 
     extract >> transform >> load

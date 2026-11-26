@@ -6,11 +6,10 @@ from uuid import uuid4
 
 from job_market_pipeline.client.adzuna_client import AdzunaClient
 from job_market_pipeline.extract.job_extractor import JobExtractor
-from job_market_pipeline.transform.job_transformer import JobTransformer
 from job_market_pipeline.load.postgres_loader import PostgresLoader
-from job_market_pipeline.storage.intermediate import IntermediateStorage
 from job_market_pipeline.logging.logger import init_logging
-
+from job_market_pipeline.storage.intermediate import IntermediateStorage
+from job_market_pipeline.transform.job_transformer import JobTransformer
 
 logger = logging.getLogger(__name__)
 
@@ -18,11 +17,7 @@ DATA_DIR = Path("data/intermediate")
 
 COUNTRIES = ["gb", "us", "ca"]
 
-ROLES = [
-    "data engineer",
-    "data analyst",
-    "analytics engineer"
-]
+ROLES = ["data engineer", "data analyst", "analytics engineer"]
 
 RESULTS_PER_PAGE = 50
 MAX_PAGES = 5
@@ -53,12 +48,10 @@ def extract_jobs(storage: IntermediateStorage) -> None:
             countries=COUNTRIES,
             roles=ROLES,
             results_per_page=RESULTS_PER_PAGE,
-            max_pages=MAX_PAGES
+            max_pages=MAX_PAGES,
         )
 
-        output_file = storage.write_raw_batches(
-            extractor.extract()
-        )
+        output_file = storage.write_raw_batches(extractor.extract())
 
     logger.info("Extraction completed: %s", output_file)
 
@@ -76,17 +69,14 @@ def transform_jobs(storage: IntermediateStorage) -> None:
         storage.read_tables()
 
         logger.info(
-            "Transformation already completed for run: %s",
-            storage.run_dir.name
+            "Transformation already completed for run: %s", storage.run_dir.name
         )
         return
 
     jobs = storage.read_raw_jobs()
 
     if not jobs:
-        raise ValueError(
-            "Extraction produced no jobs. Transformation cannot continue."
-        )
+        raise ValueError("Extraction produced no jobs. Transformation cannot continue.")
 
     transformer = JobTransformer()
 
@@ -94,10 +84,7 @@ def transform_jobs(storage: IntermediateStorage) -> None:
 
     output_files = storage.write_tables(tables)
 
-    logger.info(
-        "Transformation completed: %s Parquet files",
-        len(output_files)
-    )
+    logger.info("Transformation completed: %s Parquet files", len(output_files))
 
 
 def load_jobs(storage: IntermediateStorage) -> None:
@@ -132,19 +119,16 @@ def run_pipeline(storage: IntermediateStorage) -> None:
 def main() -> None:
     """Provide a command-line entry point for pipeline execution."""
 
-    parser = argparse.ArgumentParser(
-        description="Adzuna job-market data pipeline"
-    )
+    parser = argparse.ArgumentParser(description="Adzuna job-market data pipeline")
 
     parser.add_argument(
         "command",
         choices=["extract", "transform", "load", "run"],
-        help="Pipeline stage to execute"
+        help="Pipeline stage to execute",
     )
 
     parser.add_argument(
-        "--run-id",
-        help="Identifier shared by stages of the same pipeline execution"
+        "--run-id", help="Identifier shared by stages of the same pipeline execution"
     )
 
     args = parser.parse_args()
@@ -158,16 +142,11 @@ def main() -> None:
     else:
         # Transform and load must refer to an existing execution.
         if not args.run_id:
-            parser.error(
-                f"'--run-id' is required for '{args.command}'"
-            )
+            parser.error(f"'--run-id' is required for '{args.command}'")
 
         run_id = args.run_id
 
-    storage = IntermediateStorage(
-        base_dir=DATA_DIR,
-        run_id=run_id
-    )
+    storage = IntermediateStorage(base_dir=DATA_DIR, run_id=run_id)
 
     logger.info("Run ID: %s", run_id)
 

@@ -1,7 +1,6 @@
 import logging
 import time
 
-
 LOG_FORMAT = "%(asctime)s UTC - %(name)s - %(levelname)s - %(message)s"
 
 

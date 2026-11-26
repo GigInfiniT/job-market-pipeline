@@ -1,8 +1,8 @@
 import logging
-from typing import Any
+from typing import Any, ClassVar
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -26,10 +26,10 @@ class JobTransformer:
         "created",
         "ingested_at",
         "search_country",
-        "search_role"
+        "search_role",
     )
 
-    TEXT_COLUMNS = [
+    TEXT_COLUMNS: ClassVar[list[str]] = [
         "title",
         "description",
         "company_name",
@@ -41,12 +41,10 @@ class JobTransformer:
         "redirect_url",
         "adref",
         "search_country",
-        "search_role"
+        "search_role",
     ]
 
-    def create_dataframe(
-            self, jobs: list[dict[str, Any]]
-    ) -> pd.DataFrame:
+    def create_dataframe(self, jobs: list[dict[str, Any]]) -> pd.DataFrame:
         """
         Convert raw job records into a DataFrame.
         """
@@ -64,36 +62,23 @@ class JobTransformer:
         missing = set(self.REQUIRED_COLUMNS) - set(df.columns)
 
         if missing:
-            raise ValueError(
-                f"Missing required column(s): {sorted(missing)}"
-            )
+            raise ValueError(f"Missing required column(s): {sorted(missing)}")
 
         return df
 
-    def flatten_nested_fields(
-        self, df: pd.DataFrame
-    ) -> pd.DataFrame:
+    def flatten_nested_fields(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         Extract fields from nested Adzuna objects.
         """
 
         # Map fields inside nested API objects to flat column names.
         nested_fields = {
-            "company": {
-                "display_name": "company_name"
-            },
-            "category": {
-                "label": "category_label",
-                "tag": "category_tag"
-            },
-            "location": {
-                "display_name": "location_name",
-                "area": "location_area"
-            }
+            "company": {"display_name": "company_name"},
+            "category": {"label": "category_label", "tag": "category_tag"},
+            "location": {"display_name": "location_name", "area": "location_area"},
         }
 
         for source, fields in nested_fields.items():
-
             # Create a missing source column so extraction can proceed.
             if source not in df.columns:
                 df[source] = None
@@ -101,9 +86,9 @@ class JobTransformer:
             for key, target in fields.items():
                 # Extract the nested value only when the source is a dictionary.
                 df[target] = df[source].map(
-                    lambda value: value.get(key)
-                    if isinstance(value, dict)
-                    else None
+                    lambda value, key=key: (
+                        value.get(key) if isinstance(value, dict) else None
+                    )
                 )
 
         return df.drop(columns=list(nested_fields))
@@ -116,28 +101,29 @@ class JobTransformer:
             value = value.strip()
             return value or None
 
-        if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+        if isinstance(value, (int, np.integer)) and not isinstance(
+            value, (bool, np.bool_)
+        ):
             return str(value)
 
-        if isinstance(value, (float, np.floating)):
-            if np.isfinite(value) and value.is_integer():
-                return str(int(value))
+        if (
+            isinstance(value, (float, np.floating))
+            and np.isfinite(value)
+            and value.is_integer()
+        ):
+            return str(int(value))
 
         return None
 
-    def clean_text_fields(
-        self, df: pd.DataFrame
-    ) -> pd.DataFrame:
+    def clean_text_fields(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         Remove unnecessary whitespace from text fields.
         """
 
         # Preserve numeric job identifiers as strings.
         df["id"] = df["id"].map(self._normalize_job_id)
-            
 
         for column in self.TEXT_COLUMNS:
-
             if column not in df.columns:
                 df[column] = None
 
@@ -155,15 +141,12 @@ class JobTransformer:
 
         return df
 
-    def convert_data_types(
-        self, df: pd.DataFrame
-    ) -> pd.DataFrame:
+    def convert_data_types(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         Convert salaries, coordinates, dates and flags.
         """
 
         for column in ["salary_min", "salary_max"]:
-
             if column not in df.columns:
                 df[column] = None
 
@@ -175,32 +158,20 @@ class JobTransformer:
                 regex=True,
             )
 
-            df[column] = pd.to_numeric(
-                original,
-                errors="coerce"
-            )
+            df[column] = pd.to_numeric(original, errors="coerce")
 
             # Missing salaries are allowed; malformed ones are flagged.
-            df[f"_invalid_{column}"] = (
-                original.notna() & df[column].isna()
-            )
+            df[f"_invalid_{column}"] = original.notna() & df[column].isna()
 
         for column in ["latitude", "longitude"]:
-
             if column not in df.columns:
                 df[column] = None
 
-            df[column] = pd.to_numeric(
-                df[column],
-                errors="coerce"
-            )
+            df[column] = pd.to_numeric(df[column], errors="coerce")
 
         for column in ["created", "ingested_at"]:
             df[column] = pd.to_datetime(
-                df[column],
-                format="ISO8601",
-                errors="coerce",
-                utc=True
+                df[column], format="ISO8601", errors="coerce", utc=True
             )
 
         if "salary_is_predicted" not in df.columns:
@@ -209,29 +180,24 @@ class JobTransformer:
         # Convert Adzuna's 1/0 flags to nullable Boolean values.
         df["salary_is_predicted"] = (
             df["salary_is_predicted"]
-            .map({
-                "1": True,
-                "0": False,
-                1: True,
-                0: False
-            })
+            .map({"1": True, "0": False, 1: True, 0: False})
             .astype("boolean")
         )
 
         # Keep location areas only when they are lists containing strings.
         df["location_area"] = df["location_area"].map(
-            lambda value: value
-            if isinstance(value, list)
-            and value
-            and all(isinstance(item, str) for item in value)
-            else None
+            lambda value: (
+                value
+                if isinstance(value, list)
+                and value
+                and all(isinstance(item, str) for item in value)
+                else None
+            )
         )
 
         return df
 
-    def validate_records(
-        self, df: pd.DataFrame
-    ) -> pd.DataFrame:
+    def validate_records(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         Reject records that fail essential quality checks.
         """
@@ -241,10 +207,7 @@ class JobTransformer:
         rejected = int((~valid).sum())
 
         if rejected:
-            logger.warning(
-                "Rejected %s records with missing required fields",
-                rejected
-            )
+            logger.warning("Rejected %s records with missing required fields", rejected)
 
         df = df.loc[valid].copy()
 
@@ -253,29 +216,19 @@ class JobTransformer:
             invalid_count = int(df[f"_invalid_{column}"].sum())
 
             if invalid_count:
-                logger.warning(
-                    "Found %s malformed values in %s",
-                    invalid_count,
-                    column
-                )
+                logger.warning("Found %s malformed values in %s", invalid_count, column)
 
         # Identify negative and non-finite salary values.
         for column in ["salary_min", "salary_max"]:
-            invalid_range = (
-                df[column].notna()
-                & (
-                    (df[column] < 0)
-                    | ~np.isfinite(df[column])
-                )
+            invalid_range = df[column].notna() & (
+                (df[column] < 0) | ~np.isfinite(df[column])
             )
 
             invalid_count = int(invalid_range.sum())
 
             if invalid_count:
                 logger.warning(
-                    "Found %s invalid salary values in %s",
-                    invalid_count,
-                    column
+                    "Found %s invalid salary values in %s", invalid_count, column
                 )
 
             df.loc[invalid_range, column] = np.nan
@@ -291,65 +244,47 @@ class JobTransformer:
 
         if invalid_count:
             logger.warning(
-                "Found %s records where salary_min exceeds salary_max",
-                invalid_count
+                "Found %s records where salary_min exceeds salary_max", invalid_count
             )
 
         # Set both salary bounds to NaN where the minimum exceeds
         # the maximum, preserving the job without unreliable salary data.
-        df.loc[
-            invalid_salary_range,
-            ["salary_min", "salary_max"]
-        ] = np.nan
+        df.loc[invalid_salary_range, ["salary_min", "salary_max"]] = np.nan
 
         # Normalize invalid geographical coordinates.
         for column, minimum, maximum in [
             ("latitude", -90, 90),
-            ("longitude", -180, 180)
+            ("longitude", -180, 180),
         ]:
-            invalid_coordinates = (
-                df[column].notna()
-                & ~df[column].between(minimum, maximum)
+            invalid_coordinates = df[column].notna() & ~df[column].between(
+                minimum, maximum
             )
 
             invalid_count = int(invalid_coordinates.sum())
 
             if invalid_count:
                 logger.warning(
-                    "Found %s out-of-range values in %s",
-                    invalid_count,
-                    column
+                    "Found %s out-of-range values in %s", invalid_count, column
                 )
 
             # Replace out-of-range coordinates with NaN while
             # preserving the affected job records.
             df.loc[invalid_coordinates, column] = np.nan
 
-        return df.drop(
-            columns=["_invalid_salary_min", "_invalid_salary_max"]
-        )
+        return df.drop(columns=["_invalid_salary_min", "_invalid_salary_max"])
 
-    def create_derived_fields(
-            self, df: pd.DataFrame
-    ) -> pd.DataFrame:
+    def create_derived_fields(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         Create fields needed for analysis.
         """
 
         # Give source fields analytical names.
-        df = df.rename(
-            columns={
-                "id": "job_id",
-                "search_country": "country_code"
-            }
-        )
+        df = df.rename(columns={"id": "job_id", "search_country": "country_code"})
 
         # Calendar attributes are derived from UTC-normalised timestamps.
 
         # Create a YYYYMMDD date key.
-        df["date_key"] = (
-            df["created"].dt.strftime("%Y%m%d").astype(int)
-        )
+        df["date_key"] = df["created"].dt.strftime("%Y%m%d").astype(int)
 
         df["full_date"] = df["created"].dt.date
         df["year"] = df["created"].dt.year
@@ -360,41 +295,23 @@ class JobTransformer:
 
         return df
 
-    def split_schema_tables(
-        self, df: pd.DataFrame
-    ) -> dict[str, pd.DataFrame]:
+    def split_schema_tables(self, df: pd.DataFrame) -> dict[str, pd.DataFrame]:
         """
         Prepare dimension, fact and search-match datasets.
         """
 
         # Preserve distinct searches returning each advertisement.
-        matches = (
-            df[["job_id", "country_code", "search_role"]]
-            .drop_duplicates()
-            .copy()
-        )
+        matches = df[["job_id", "country_code", "search_role"]].drop_duplicates().copy()
 
         # Keep the latest copy of each job within this batch.
         jobs = (
-            df.sort_values(
-                "ingested_at",
-                kind="stable",
-                na_position="first"
-            )
-            .drop_duplicates(
-                subset=["country_code", "job_id"],
-                keep="last"
-            )
+            df.sort_values("ingested_at", kind="stable", na_position="first")
+            .drop_duplicates(subset=["country_code", "job_id"], keep="last")
             .copy()
         )
 
         # Build a unique company dimension.
-        dim_company = (
-            jobs[["company_name"]]
-            .dropna()
-            .drop_duplicates()
-            .copy()
-        )
+        dim_company = jobs[["company_name"]].dropna().drop_duplicates().copy()
 
         # Prepare location attributes.
         dim_location = (
@@ -404,7 +321,7 @@ class JobTransformer:
                     "location_name",
                     "latitude",
                     "longitude",
-                    "location_area"
+                    "location_area",
                 ]
             ]
             .dropna(subset=["location_name"])
@@ -413,28 +330,20 @@ class JobTransformer:
 
         # Prefer records with more complete coordinates.
         dim_location["_coordinate_count"] = (
-            dim_location[["latitude", "longitude"]]
-            .notna()
-            .sum(axis=1)
+            dim_location[["latitude", "longitude"]].notna().sum(axis=1)
         )
 
         # Prefer records with location area present.
-        dim_location["_has_location_area"] = (
-            dim_location["location_area"]
-            .notna()
-        )
+        dim_location["_has_location_area"] = dim_location["location_area"].notna()
 
         # Keep one location per country/name combination.
         dim_location = (
             dim_location.sort_values(
                 ["_coordinate_count", "_has_location_area"],
                 ascending=False,
-                kind="stable"
+                kind="stable",
             )
-            .drop_duplicates(
-                subset=["country_code", "location_name"],
-                keep="first"
-            )
+            .drop_duplicates(subset=["country_code", "location_name"], keep="first")
             .drop(columns=["_coordinate_count", "_has_location_area"])
             .copy()
         )
@@ -449,7 +358,7 @@ class JobTransformer:
                     "quarter",
                     "month",
                     "day",
-                    "day_of_week"
+                    "day_of_week",
                 ]
             ]
             .drop_duplicates(subset=["date_key"])
@@ -477,7 +386,7 @@ class JobTransformer:
                     "redirect_url",
                     "adref",
                     "created",
-                    "ingested_at"
+                    "ingested_at",
                 ]
             ]
             .rename(columns={"created": "created_at"})
@@ -489,12 +398,10 @@ class JobTransformer:
             "dim_location": dim_location.reset_index(drop=True),
             "dim_date": dim_date.reset_index(drop=True),
             "fact_jobs": fact_jobs.reset_index(drop=True),
-            "job_search_matches": matches.reset_index(drop=True)
+            "job_search_matches": matches.reset_index(drop=True),
         }
 
-    def transform(
-            self, jobs: list[dict[str, Any]]
-    ) -> dict[str, pd.DataFrame]:
+    def transform(self, jobs: list[dict[str, Any]]) -> dict[str, pd.DataFrame]:
         """
         Orchestrate the complete transformation process.
         """
