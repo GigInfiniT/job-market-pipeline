@@ -21,7 +21,7 @@ COUNTRIES = ["gb", "us", "ca"]
 ROLES = [
     "data engineer",
     "data analyst",
-    "analytics engineer",
+    "analytics engineer"
 ]
 
 RESULTS_PER_PAGE = 50
@@ -53,7 +53,7 @@ def extract_jobs(storage: IntermediateStorage) -> None:
             countries=COUNTRIES,
             roles=ROLES,
             results_per_page=RESULTS_PER_PAGE,
-            max_pages=MAX_PAGES,
+            max_pages=MAX_PAGES
         )
 
         output_file = storage.write_raw_batches(
@@ -68,7 +68,6 @@ def transform_jobs(storage: IntermediateStorage) -> None:
 
     logger.info("Starting transformation")
 
-    # Reuse completed output when retrying the same run.
     completed_dir = storage.run_dir / "tables"
     ready_file = completed_dir / "tables.ready"
 
@@ -78,11 +77,10 @@ def transform_jobs(storage: IntermediateStorage) -> None:
 
         logger.info(
             "Transformation already completed for run: %s",
-            storage.run_dir.name,
+            storage.run_dir.name
         )
         return
 
-    # Read the completed JSONL snapshot.
     jobs = storage.read_raw_jobs()
 
     if not jobs:
@@ -98,7 +96,7 @@ def transform_jobs(storage: IntermediateStorage) -> None:
 
     logger.info(
         "Transformation completed: %s Parquet files",
-        len(output_files),
+        len(output_files)
     )
 
 
@@ -107,22 +105,13 @@ def load_jobs(storage: IntermediateStorage) -> None:
 
     logger.info("Starting PostgreSQL load")
 
-    # Read the five completed Parquet datasets.
     tables = storage.read_tables()
 
-    loader = PostgresLoader()
-
-    try:
-        # The loader handles the database transaction.
+    with PostgresLoader() as loader:
         loader.load(tables)
-
-    finally:
-        # Release the database connection pool.
-        loader.close()
 
     logger.info("PostgreSQL load completed")
 
-    # Delete intermediate files only after a successful load.
     storage.cleanup()
 
     logger.info("Intermediate files cleaned up")
@@ -150,12 +139,12 @@ def main() -> None:
     parser.add_argument(
         "command",
         choices=["extract", "transform", "load", "run"],
-        help="Pipeline stage to execute",
+        help="Pipeline stage to execute"
     )
 
     parser.add_argument(
         "--run-id",
-        help="Identifier shared by stages of the same pipeline execution",
+        help="Identifier shared by stages of the same pipeline execution"
     )
 
     args = parser.parse_args()
@@ -177,7 +166,7 @@ def main() -> None:
 
     storage = IntermediateStorage(
         base_dir=DATA_DIR,
-        run_id=run_id,
+        run_id=run_id
     )
 
     logger.info("Run ID: %s", run_id)
