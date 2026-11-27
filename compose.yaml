@@ -40,6 +40,9 @@ services:
     restart: "no"
 
   pipeline:
+    build:
+      context: .
+      dockerfile: Dockerfile
     image: adzuna-pipeline:local
     user: "50000:0"
 
