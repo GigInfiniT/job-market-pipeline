@@ -9,15 +9,17 @@
 | [Architecture](#architecture) | Pipeline components and data flow |
 | [Airflow Orchestration](#airflow-orchestration) | DAG execution and task management |
 | [Data Model](#data-model) | PostgreSQL database structure |
+| [Sample Analytical Queries](#sample-analytical-queries) | Example SQL queries demonstrating analytical use cases |
 | [Design Decisions](#design-decisions) | Key engineering decisions |
 | [Data Source and Acknowledgement](#data-source-and-acknowledgement) | Data source and attribution |
 | [AI-Assisted Development](#ai-assisted-development) | Use of AI during development |
 | [Project Validation](#project-validation) | Testing and validation coverage |
 | [Limitations](#limitations) | Current project limitations |
 | [Setup and Execution](#setup-and-execution) | Build and run using Airflow |
+| [Stopping the Services](#stopping-the-services) | Shut down the Docker services |
 | [Testing](#testing) | Run the automated test suite |
 | [Running Without Airflow](#running-without-airflow) | Execute the pipeline directly |
-| [Stopping the Services](#stopping-the-services) | Shut down the Docker services |
+
 
 ## Project Overview
 
@@ -81,11 +83,106 @@ The PostgreSQL database contains five tables organised into dimension, fact and 
 
 A job can appear in multiple searches. Search matches are stored separately to preserve those relationships without duplicating job records.
 
+
+## Sample Analytical Queries
+
+The following SQL queries demonstrate how the PostgreSQL database can be used to explore job market trends, company hiring activity, geographical distribution and data completeness.
+
+<details>
+<summary><strong>Click to expand sample analytical queries</strong></summary>
+
+### 1. Job distribution by country and search role
+
+Counts distinct jobs matching each search role in each country.
+
+```sql
+SELECT
+    f.country_code,
+    m.search_role,
+    COUNT(DISTINCT f.job_id) AS total_jobs
+FROM fact_jobs AS f
+JOIN job_search_matches AS m
+    ON f.country_code = m.country_code
+    AND f.job_id = m.job_id
+GROUP BY
+    f.country_code,
+    m.search_role
+ORDER BY
+    f.country_code,
+    total_jobs DESC;
+```
+
+### 2. Top 10 companies by number of job postings
+
+```sql
+SELECT
+    c.company_name,
+    COUNT(DISTINCT (f.country_code, f.job_id)) AS total_jobs
+FROM fact_jobs AS f
+JOIN dim_company AS c
+    ON f.company_id = c.company_id
+GROUP BY
+    c.company_id,
+    c.company_name
+ORDER BY
+    total_jobs DESC
+LIMIT 10;
+```
+
+### 3. Total unique job postings by country
+
+```sql
+SELECT
+    country_code,
+    COUNT(DISTINCT job_id) AS total_jobs
+FROM fact_jobs
+GROUP BY
+    country_code
+ORDER BY
+    total_jobs DESC;
+```
+
+### 4. Job postings by contract type and country
+
+```sql
+SELECT
+    country_code,
+    contract_type,
+    COUNT(*) AS total_jobs
+FROM fact_jobs
+GROUP BY
+    country_code,
+    contract_type
+ORDER BY
+    country_code,
+    total_jobs DESC;
+```
+
+### 5. Completeness of contract type data by country
+
+```sql
+SELECT
+    country_code,
+    COUNT(*) AS total_jobs,
+    COUNT(contract_type) AS jobs_with_contract_type,
+    COUNT(*) - COUNT(contract_type) AS missing_contract_type,
+    ROUND(
+        100.0 * COUNT(*) FILTER (WHERE contract_type IS NULL)
+        / COUNT(*),
+        2
+    ) AS missing_percentage
+FROM fact_jobs
+GROUP BY country_code
+ORDER BY country_code;
+```
+
+</details>
+
 ## Design Decisions
 
 **Intermediate storage**
 
-Raw API responses are written to JSONL, while transformed datasets are stored as Parquet files.
+Extracted job records are written to JSONL, while transformed datasets are stored as Parquet files.
 
 This separates the pipeline stages and allows intermediate results to be inspected or reused when rerunning a later stage, provided the files for that run are still available.
 
@@ -115,7 +212,7 @@ This is an independent portfolio project and is not affiliated with, sponsored b
 
 AI tools were used as development assistants throughout the project, supporting implementation, debugging, technical exploration and documentation.
 
-AI-generated suggestions were reviewed, evaluated against project requirements, adapted and tested during development. The final integration, engineering decisions and verification of the pipeline were undertaken as part of the project development process.
+AI-generated suggestions were reviewed, evaluated against project requirements, adapted and tested during development. Final integration, engineering decisions and pipeline verification remained my responsibility.
 
 ## Project Validation
 
@@ -159,7 +256,7 @@ Open a terminal and navigate to the directory where you want to keep the project
 Clone the repository:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/GigInfiniT/job-market-pipeline.git
 ```
 
 Enter the project directory:
@@ -276,7 +373,7 @@ Open your browser and visit:
 
 Airflow uses generated login credentials.
 
-To retrieve them, open another terminal in the project directory and run:
+To retrieve them, run the following command from the project directory:
 
 ```bash
 docker compose exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated
@@ -334,13 +431,17 @@ These queries show the number of unique job records and job-search matches loade
 
 To exit the PostgreSQL prompt:
 
-```sql
+```text
 \q
 ```
 
 Your pipeline has now completed an end-to-end execution through Airflow.
 
-### Stopping the Services
+</details>
+
+---
+
+## Stopping the Services
 
 To stop the running services:
 
@@ -349,8 +450,6 @@ docker compose down
 ```
 
 The PostgreSQL data volumes are preserved. They are not deleted unless you explicitly remove them, for example, by using `docker compose down -v`.
-
-</details>
 
 ---
 
