@@ -59,6 +59,8 @@ The DAG currently uses `schedule=None`, meaning pipeline runs are triggered manu
 
 Each task is configured with two retries and a five-minute delay between attempts.
 
+The pipeline's search scope and pagination settings are controlled through environment variables, allowing extraction behaviour to be adjusted without modifying the DAG.
+
 **DAG Overview**
 
 ![Airflow DAG](docs/images/airflow-dag.png)
@@ -325,17 +327,34 @@ MAX_PAGES=5
 
 Save the `.env` file before continuing.
 
-**Applying configuration changes:**
+**For initial setup:** Skip the **Applying configuration and code changes** section below. Proceed to Step 4 to build the Docker images, then Step 5 to start the services.
 
-**For initial setup:** Skip the recreation command below. Proceed to Step 4 to build the Docker images, then Step 5 to start the services.
+**Applying configuration and code changes**
 
-**For subsequent changes (container recreation):** If you modify the search settings in `.env` after Airflow has started, recreate the Airflow container to apply the updated configuration:
+When using Airflow, after modifying the `.env` file or the pipeline's Python source code under `src/`, run the following commands in order:
+
+- **Rebuild the Airflow image**
+
+```bash
+docker compose build airflow
+```
+
+This installs the latest application code into Airflow's dedicated virtual environment.
+
+- **Recreate the Airflow container**
 
 ```bash
 docker compose up -d --force-recreate airflow
 ```
 
-This recreates the Airflow container with the updated environment variables without rebuilding the Docker image.
+This starts Airflow with the updated image and applies the latest environment variables from `.env`.
+
+Recreating the container without rebuilding the image may leave Airflow running an older version of the installed application code.
+
+**Updating the standalone pipeline image**
+
+Note: If you also modify the pipeline's Python source code and want to update the standalone pipeline image, rebuild both images using the command in Step 4.
+
 
 ### 4. Build the Docker images
 
@@ -583,7 +602,7 @@ docker compose run --rm pipeline python -m job_market_pipeline.main transform --
 docker compose run --rm pipeline python -m job_market_pipeline.main load --run-id <run_id>
 ```
 
-When running stages separately, use the same run ID throughout the extraction, transformation and loading stages. Use the run ID generated and reported by the extraction stage.
+**Note: When running stages separately, retrieve the Run ID generated and reported in the extraction log. Use that same Run ID wherever <run_id> appears in the subsequent transformation and loading commands.**
 
 </details>
 
