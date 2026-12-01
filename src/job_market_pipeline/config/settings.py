@@ -1,6 +1,9 @@
+import json
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -19,6 +22,39 @@ class Settings(BaseSettings):
     db_name: str
     db_user: str
     db_password: str
+
+    # Job search configuration
+    countries: Annotated[list[str], NoDecode] = Field(
+        default=["gb", "us", "ca"],
+        min_length=1,
+    )
+    roles: Annotated[list[str], NoDecode] = Field(
+        default=[
+            "data engineer",
+            "data analyst",
+            "analytics engineer",
+        ],
+        min_length=1
+    )
+    results_per_page: int = Field(default=50, ge=1)
+    max_pages: int | None = Field(default=5, ge=1)
+
+    @field_validator("countries", "roles", mode="before")
+    @classmethod
+    def parse_str_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            raw = value.strip()
+
+            if raw.startswith("["):
+                return json.loads(raw)
+
+            return [
+                item.strip()
+                for item in raw.split(",")
+                if item.strip()
+            ]
+
+        return value
 
     # Configure local .env loading.
     model_config = SettingsConfigDict(

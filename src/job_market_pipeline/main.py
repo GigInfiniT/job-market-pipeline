@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from job_market_pipeline.client.adzuna_client import AdzunaClient
+from job_market_pipeline.config.settings import get_settings
 from job_market_pipeline.extract.job_extractor import JobExtractor
 from job_market_pipeline.load.postgres_loader import PostgresLoader
 from job_market_pipeline.logging.logger import init_logging
@@ -14,13 +15,6 @@ from job_market_pipeline.transform.job_transformer import JobTransformer
 logger = logging.getLogger(__name__)
 
 DATA_DIR = Path("data/intermediate")
-
-COUNTRIES = ["gb", "us", "ca"]
-
-ROLES = ["data engineer", "data analyst", "analytics engineer"]
-
-RESULTS_PER_PAGE = 50
-MAX_PAGES = 5
 
 
 def generate_run_id() -> str:
@@ -42,13 +36,15 @@ def extract_jobs(storage: IntermediateStorage) -> None:
         logger.info("Existing extraction found: %s", raw_file)
         return
 
+    settings = get_settings()
+
     with AdzunaClient() as client:
         extractor = JobExtractor(
             client=client,
-            countries=COUNTRIES,
-            roles=ROLES,
-            results_per_page=RESULTS_PER_PAGE,
-            max_pages=MAX_PAGES,
+            countries=settings.countries,
+            roles=settings.roles,
+            results_per_page=settings.results_per_page,
+            max_pages=settings.max_pages,
         )
 
         output_file = storage.write_raw_batches(extractor.extract())

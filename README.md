@@ -299,7 +299,43 @@ Replace the placeholder values with your actual credentials.
 
 Leave the other database settings as provided in `.env.example`, unless you have a specific reason to change them.
 
+**Optional search settings:**
+
+You can customize the job search scope using `COUNTRIES`, `ROLES`, `RESULTS_PER_PAGE`, and `MAX_PAGES` in `.env`.
+
+`COUNTRIES` and `ROLES` accept either comma-separated values or JSON arrays.
+
+For example:
+
+```env
+COUNTRIES=gb, us, ca
+ROLES=data engineer, data analyst, analytics engineer
+RESULTS_PER_PAGE=50
+MAX_PAGES=5
+```
+
+Alternatively, you can use JSON arrays:
+
+```env
+COUNTRIES=["gb", "us", "ca"]
+ROLES=["data engineer", "data analyst", "analytics engineer"]
+RESULTS_PER_PAGE=50
+MAX_PAGES=5
+```
+
 Save the `.env` file before continuing.
+
+**Applying configuration changes:**
+
+**For initial setup:** Skip the recreation command below. Proceed to Step 4 to build the Docker images, then Step 5 to start the services.
+
+**For subsequent changes (container recreation):** If you modify the search settings in `.env` after Airflow has started, recreate the Airflow container to apply the updated configuration:
+
+```bash
+docker compose up -d --force-recreate airflow
+```
+
+This recreates the Airflow container with the updated environment variables without rebuilding the Docker image.
 
 ### 4. Build the Docker images
 
@@ -488,7 +524,7 @@ docker compose run --rm -e DB_HOST=postgres -e DB_NAME=job_market_test pipeline 
 
 The command runs the test suite inside a temporary container and removes that container after execution. Your PostgreSQL data remains intact.
 
-**Latest verified result: 186 tests passed.**
+**Latest verified result: 198 tests passed.**
 
 </details>
 
