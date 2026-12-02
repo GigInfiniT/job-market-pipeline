@@ -19,7 +19,12 @@ def required_settings():
     }
 
 
-def test_default_search_settings(required_settings):
+def test_default_search_settings(required_settings, monkeypatch):
+    monkeypatch.delenv("COUNTRIES", raising=False)
+    monkeypatch.delenv("ROLES", raising=False)
+    monkeypatch.delenv("RESULTS_PER_PAGE", raising=False)
+    monkeypatch.delenv("MAX_PAGES", raising=False)
+
     settings = Settings(_env_file=None, **required_settings)
 
     assert settings.countries == ["gb", "us", "ca"]
@@ -30,7 +35,6 @@ def test_default_search_settings(required_settings):
     ]
     assert settings.results_per_page == 50
     assert settings.max_pages == 5
-
 
 @pytest.mark.parametrize(
     ("field", "value", "expected"),
