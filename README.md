@@ -16,8 +16,8 @@
 | [Project Validation](#project-validation) | Testing and validation coverage |
 | [Limitations](#limitations) | Current project limitations |
 | [Setup and Execution](#setup-and-execution) | Build and run using Airflow |
-| [Stopping the Services](#stopping-the-services) | Shut down the Docker services |
 | [Testing](#testing) | Run the automated test suite |
+| [Stopping the Services](#stopping-the-services) | Shut down the Docker services |
 | [Running Without Airflow](#running-without-airflow) | Execute the pipeline directly |
 
 
@@ -331,30 +331,33 @@ Save the `.env` file before continuing.
 
 **Applying configuration and code changes**
 
-When using Airflow, after modifying the `.env` file or the pipeline's Python source code under `src/`, run the following commands in order:
-
-- **Rebuild the Airflow image**
-
-```bash
-docker compose build airflow
-```
-
-This installs the latest application code into Airflow's dedicated virtual environment.
-
-- **Recreate the Airflow container**
+If you modify the `.env` file, recreate the Airflow container to apply the updated environment variables:
 
 ```bash
 docker compose up -d --force-recreate airflow
 ```
 
-This starts Airflow with the updated image and applies the latest environment variables from `.env`.
+An image rebuild is not required for environment variable changes.
 
-Recreating the container without rebuilding the image may leave Airflow running an older version of the installed application code.
+If you modify the pipeline's Python source code under `src/`, rebuild the Airflow image and recreate the container:
+
+- **Rebuild the Airflow image**
+
+   ```bash
+   docker compose build airflow
+   ```
+
+- **Recreate the Airflow container**
+
+   ```bash
+   docker compose up -d --force-recreate airflow
+   ```
+
+This ensures Airflow uses the updated application code.
 
 **Updating the standalone pipeline image**
 
-Note: If you also modify the pipeline's Python source code and want to update the standalone pipeline image, rebuild both images using the command in Step 4.
-
+If you also want to update the standalone pipeline image after modifying the pipeline's Python source code, rebuild both images using the command in [Step 4: Build the Docker images](#4-build-the-docker-images).
 
 ### 4. Build the Docker images
 
@@ -496,18 +499,6 @@ Your pipeline has now completed an end-to-end execution through Airflow.
 
 ---
 
-## Stopping the Services
-
-To stop the running services:
-
-```bash
-docker compose down
-```
-
-The PostgreSQL data volumes are preserved. They are not deleted unless you explicitly remove them, for example, by using `docker compose down -v`.
-
----
-
 ## Testing
 
 <details>
@@ -549,6 +540,18 @@ The command runs the test suite inside a temporary container and removes that co
 
 ---
 
+## Stopping the Services
+
+To stop the running services:
+
+```bash
+docker compose down
+```
+
+**Note:** Running `docker compose down` removes the containers and network but preserves named volumes, including PostgreSQL data.
+
+---
+
 ## Running Without Airflow
 
 <details>
@@ -559,6 +562,8 @@ The standalone pipeline image allows you to execute the ETL application directly
 ### 1. Ensure the application database is available
 
 The standalone pipeline requires PostgreSQL to be running and the `job_market` database schema to be initialised.
+
+Ensure the required environment variables are configured as described in [Step 3: Configure environment variables](#3-configure-environment-variables) under Setup and Execution.
 
 If PostgreSQL is not already running, start it:
 
@@ -606,4 +611,3 @@ docker compose run --rm pipeline python -m job_market_pipeline.main load --run-i
 
 </details>
 
----
